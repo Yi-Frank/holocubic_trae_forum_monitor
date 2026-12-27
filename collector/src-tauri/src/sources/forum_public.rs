@@ -1,7 +1,9 @@
 use super::{FORUM_BASE_URL, FetchError, get_json};
 use crate::normalize::{CommunityStats, clean_title, normalize_timestamp};
+use crate::state::RequestMetrics;
 use serde_json::Value;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 #[derive(Debug, Clone, Default)]
 pub struct RawTopic {
@@ -57,13 +59,15 @@ fn max_option(left: Option<u64>, right: Option<u64>) -> Option<u64> {
 pub struct ForumPublicClient {
     base_url: String,
     client: reqwest::Client,
+    metrics: Option<Arc<RequestMetrics>>,
 }
 
 impl ForumPublicClient {
-    pub fn new(client: reqwest::Client) -> Self {
+    pub fn new(client: reqwest::Client, metrics: Option<Arc<RequestMetrics>>) -> Self {
         Self {
             base_url: FORUM_BASE_URL.to_string(),
             client,
+            metrics,
         }
     }
 
@@ -72,6 +76,7 @@ impl ForumPublicClient {
         Self {
             base_url: base_url.into().trim_end_matches('/').to_string(),
             client,
+            metrics: None,
         }
     }
 
@@ -80,22 +85,46 @@ impl ForumPublicClient {
     }
 
     pub async fn fetch_about(&self) -> Result<CommunityStats, FetchError> {
-        let value = get_json(&self.client, &self.url("/about.json"), None).await?;
+        let value = get_json(
+            &self.client,
+            &self.url("/about.json"),
+            None,
+            self.metrics.as_deref(),
+        )
+        .await?;
         parse_about(&value)
     }
 
     pub async fn fetch_latest(&self) -> Result<Vec<RawTopic>, FetchError> {
-        let value = get_json(&self.client, &self.url("/latest.json"), None).await?;
+        let value = get_json(
+            &self.client,
+            &self.url("/latest.json"),
+            None,
+            self.metrics.as_deref(),
+        )
+        .await?;
         parse_topic_list(&value)
     }
 
     pub async fn fetch_top(&self) -> Result<Vec<RawTopic>, FetchError> {
-        let value = get_json(&self.client, &self.url("/top.json"), None).await?;
+        let value = get_json(
+            &self.client,
+            &self.url("/top.json"),
+            None,
+            self.metrics.as_deref(),
+        )
+        .await?;
         parse_topic_list(&value)
     }
 
     pub async fn fetch_categories(&self) -> Result<HashMap<u64, String>, FetchError> {
-        let value = get_json(&self.client, &self.url("/categories.json"), None).await?;
+        let value = get_json(
+            &self.client,
+            &self.url("/categories.json"),
+            None,
+            self.metrics.as_deref(),
+        )
+        .await?;
         parse_categories(&value)
     }
 
@@ -109,7 +138,13 @@ impl ForumPublicClient {
         } else {
             format!("/c/{category_id}.json?page={page}")
         };
-        let value = get_json(&self.client, &self.url(&path), None).await?;
+        let value = get_json(
+            &self.client,
+            &self.url(&path),
+            None,
+            self.metrics.as_deref(),
+        )
+        .await?;
         parse_topic_list(&value)
     }
 
@@ -117,7 +152,7 @@ impl ForumPublicClient {
         let mut url =
             reqwest::Url::parse(&self.url("/search.json")).map_err(|_| FetchError::Network)?;
         url.query_pairs_mut().append_pair("q", keyword);
-        let value = get_json(&self.client, url.as_str(), None).await?;
+        let value = get_json(&self.client, url.as_str(), None, self.metrics.as_deref()).await?;
         parse_search_topics(&value)
     }
 }

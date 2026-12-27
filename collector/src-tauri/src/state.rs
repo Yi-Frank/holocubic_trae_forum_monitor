@@ -10,10 +10,54 @@ use crate::store::{SourceStateRow, Store};
 use chrono::{DateTime, Duration, Local, NaiveDate, Utc};
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::Duration as StdDuration;
 
 pub const HTTP_TIMEOUT_SECS: u64 = 15;
+
+/// 论坛 HTTP 请求统计（总数、失败数、最近失败时间），仅用于管理界面展示。
+#[derive(Debug, Default)]
+pub struct RequestMetrics {
+    total: AtomicU64,
+    failed: AtomicU64,
+    last_error_at: RwLock<Option<String>>,
+}
+
+impl RequestMetrics {
+    pub fn record(&self, ok: bool) {
+        self.total.fetch_add(1, Ordering::Relaxed);
+        if !ok {
+            self.failed.fetch_add(1, Ordering::Relaxed);
+            let now = crate::normalize::now_iso();
+            let mut guard = self
+                .last_error_at
+                .write()
+                .unwrap_or_else(|error| error.into_inner());
+            *guard = Some(now);
+        }
+    }
+
+    pub fn snapshot(&self) -> RequestMetricsView {
+        RequestMetricsView {
+            total: self.total.load(Ordering::Relaxed),
+            failed: self.failed.load(Ordering::Relaxed),
+            last_error_at: self
+                .last_error_at
+                .read()
+                .unwrap_or_else(|error| error.into_inner())
+                .clone(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RequestMetricsView {
+    pub total: u64,
+    pub failed: u64,
+    pub last_error_at: Option<String>,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SourceKey {
@@ -246,6 +290,8 @@ pub struct RuntimeState {
     pub personal: Personal,
     pub had_session: bool,
     pub trackers: SourceTrackers,
+    pub device_last_pull_at: Option<String>,
+    pub device_pull_count: u64,
 }
 
 pub struct Collector {
@@ -256,6 +302,9 @@ pub struct Collector {
     pub state: RwLock<RuntimeState>,
     pub config_error: Option<String>,
     pub api_error: RwLock<Option<String>>,
+    pub metrics: Arc<RequestMetrics>,
+    /// 个人数据刷新单飞保护：后台循环与手动检查不会并发请求论坛。
+    pub private_refreshing: AtomicBool,
 }
 
 impl Collector {
@@ -281,9 +330,19 @@ impl Collector {
             state: RwLock::new(RuntimeState::default()),
             config_error,
             api_error: RwLock::new(None),
+            metrics: Arc::new(RequestMetrics::default()),
+            private_refreshing: AtomicBool::new(false),
         });
         collector.restore();
         Ok(collector)
+    }
+
+    /// 记录一次有效的设备快照拉取（用于引导安装流程确认设备已连上）。
+    pub fn record_device_pull(&self) {
+        let now = crate::normalize::now_iso();
+        let mut state = self.write_state();
+        state.device_last_pull_at = Some(now);
+        state.device_pull_count = state.device_pull_count.saturating_add(1);
     }
 
     pub fn read_state(&self) -> RwLockReadGuard<'_, RuntimeState> {
@@ -641,5 +700,16 @@ mod tests {
         let (collector, _dir) = collector();
         assert!(collector.build_api_snapshot().is_none());
         assert_eq!(collector.health_response().status, "degraded");
+    }
+
+    #[test]
+    fn request_metrics_counts_success_and_failure() {
+        let metrics = RequestMetrics::default();
+        metrics.record(true);
+        metrics.record(false);
+        let view = metrics.snapshot();
+        assert_eq!(view.total, 2);
+        assert_eq!(view.failed, 1);
+        assert!(view.last_error_at.is_some());
     }
 }

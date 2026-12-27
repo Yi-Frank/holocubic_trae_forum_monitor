@@ -1,6 +1,6 @@
 [package]
 name = "collector"
-version = "0.1.0"
+version = "1.0.0"
 description = "HoloCubic TRAE Community Monitor collector"
 authors = ["yifrank"]
 edition = "2024"
@@ -37,6 +37,12 @@ toml = "0.8"
 chrono = { version = "0.4", features = ["serde"] }
 regex = "1"
 subtle = "2"
+# 生成设备 Token 所需的密码学随机数
+getrandom = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+# 读写 HKCU Run 键实现开机自启
+winreg = "0.56"
 
 [dev-dependencies]
 tempfile = "3"

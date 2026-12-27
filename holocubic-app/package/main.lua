@@ -21,8 +21,10 @@ local ALIGN_RIGHT = rawget(_G, "LV_TEXT_ALIGN_RIGHT") or 2
 local FLAG_SCROLLABLE = rawget(_G, "LV_OBJ_FLAG_SCROLLABLE")
 local LONG_CLIP = rawget(_G, "LV_LABEL_LONG_CLIP") or rawget(_G, "LABEL_LONG_CLIP")
 
-local SCROLL_INTERVAL_MS = 3000
-local TIPS_INTERVAL_MS = 10000
+-- 默认展示节奏；可在 config.json 中通过 scroll_sec / tips_sec / max_items 覆盖。
+local DEFAULT_SCROLL_SEC = 3
+local DEFAULT_TIPS_SEC = 10
+local DEFAULT_MAX_ITEMS = 0
 
 local C = {
   bg = 0x080D1A,
@@ -474,7 +476,37 @@ local function load_config()
   if type(cfg.device_token) ~= "string" then
     cfg.device_token = ""
   end
+  cfg.scroll_sec = math.floor(tonumber(cfg.scroll_sec) or DEFAULT_SCROLL_SEC)
+  if cfg.scroll_sec < 1 then
+    cfg.scroll_sec = 1
+  elseif cfg.scroll_sec > 60 then
+    cfg.scroll_sec = 60
+  end
+  cfg.tips_sec = math.floor(tonumber(cfg.tips_sec) or DEFAULT_TIPS_SEC)
+  if cfg.tips_sec < 1 then
+    cfg.tips_sec = 1
+  elseif cfg.tips_sec > 120 then
+    cfg.tips_sec = 120
+  end
+  cfg.max_items = math.floor(tonumber(cfg.max_items) or DEFAULT_MAX_ITEMS)
+  if cfg.max_items < 0 then
+    cfg.max_items = 0
+  elseif cfg.max_items > 50 then
+    cfg.max_items = 50
+  end
   return cfg
+end
+
+-- max_items = 0 表示不限制，取快照返回的全部条目。
+local function limit_items(list, max_items)
+  if type(max_items) ~= "number" or max_items <= 0 or #list <= max_items then
+    return list
+  end
+  local trimmed = {}
+  for index = 1, max_items do
+    trimmed[index] = list[index]
+  end
+  return trimmed
 end
 
 local function set_status(key, text, color)
@@ -680,7 +712,7 @@ end
 local function build_setup_screen(message)
   local root = clear_root()
   local f = state.font
-  make_label(root, "TRAE 社区监控", 12, 16, 296, f.zh16, C.text, ALIGN_LEFT)
+  make_label(root, "TRAE社区监控", 12, 16, 296, f.zh16, C.text, ALIGN_LEFT)
   make_card(root, 12, 52, 296, 122)
   make_label(root, "设备配置", 24, 64, 272, f.zh12, C.cyan, ALIGN_LEFT)
   make_label(root, message or "未配置", 24, 86, 272, f.zh12, C.amber, ALIGN_LEFT)
@@ -741,9 +773,10 @@ local function apply_snapshot(doc)
   set_text(ui.stats_topics, topics_text)
   set_text(ui.stats_active, active_text)
 
+  local max_items = (state.config and state.config.max_items) or DEFAULT_MAX_ITEMS
   local topics = get(doc, "community", "latest_topics")
-  state.lists.topics = type(topics) == "table" and topics or {}
-  state.lists.activities = collect_activities(doc)
+  state.lists.topics = limit_items(type(topics) == "table" and topics or {}, max_items)
+  state.lists.activities = limit_items(collect_activities(doc), max_items)
   state.lists.topic_index = clamp_index(state.lists.topic_index, #state.lists.topics)
   state.lists.activity_index = clamp_index(state.lists.activity_index, #state.lists.activities)
   render_topic_item()
@@ -875,7 +908,8 @@ local function start_scroll_timer()
     return
   end
   state.scroll_timer = tmr.create()
-  state.scroll_timer:alarm(SCROLL_INTERVAL_MS, tmr.ALARM_AUTO, function()
+  local interval_ms = ((state.config and state.config.scroll_sec) or DEFAULT_SCROLL_SEC) * 1000
+  state.scroll_timer:alarm(interval_ms, tmr.ALARM_AUTO, function()
     if exiting() or not state.snapshot then
       return
     end
@@ -888,7 +922,8 @@ local function start_tips_timer()
     return
   end
   state.tips_timer = tmr.create()
-  state.tips_timer:alarm(TIPS_INTERVAL_MS, tmr.ALARM_AUTO, function()
+  local interval_ms = ((state.config and state.config.tips_sec) or DEFAULT_TIPS_SEC) * 1000
+  state.tips_timer:alarm(interval_ms, tmr.ALARM_AUTO, function()
     if exiting() then
       return
     end

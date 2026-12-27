@@ -1,8 +1,8 @@
 name = TRAE Community Monitor
-name_zh = TRAE 社区监控
-name_zh_cn = TRAE 社区监控
-name_zh_tw = TRAE 社群監控
-name_zh_hant = TRAE 社群監控
+name_zh = TRAE社区监控
+name_zh_cn = TRAE社区监控
+name_zh_tw = TRAE社群監控
+name_zh_hant = TRAE社群監控
 name_en = TRAE Community Monitor
 name_ja = TRAE コミュニティモニター
 kind = app

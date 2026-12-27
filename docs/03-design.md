@@ -1,7 +1,7 @@
 # 系统设计
 
 > 状态：已确认（首版范围）；M1/M2 已完成，M3 未开始  
-> 更新日期：2026-12-27
+> 更新日期：2026-12-28
 
 ## 设计目标与原则
 
@@ -483,25 +483,33 @@ holocubic-app/package/
 
 设备部署路径：`/sd/apps/trae_monitor/`。应用入口通过 `app.current().entry` 推导安装目录，资源使用包内相对路径；LVGL 资源路径按官方约定将 `/sd/` 映射为 `S:/`。
 
-M0-B 原型说明：M0-B 的 `main.lua` 曾为单屏静态原型，仅用于验证设备拉取、解析、渲染、降级与恢复；M2 已按下方“页面与信息架构”重构为正式首版固定单屏布局（设备配置仍只使用 `base_url`、`device_token`、`refresh_sec`、`stale_after_sec` 四个字段）。中文字体从官方示例的 OFL 字体资源引入，许可证随包附带。
+M0-B 原型说明：M0-B 的 `main.lua` 曾为单屏静态原型，仅用于验证设备拉取、解析、渲染、降级与恢复；M2 已按下方“页面与信息架构”重构为正式首版固定单屏布局，M3 在设备配置中增加滚动间隔、tips 间隔与每区条数三项展示配置（Q-011 确认的“精简三项”）。中文字体从官方示例的 OFL 字体资源引入，许可证随包附带。
 
 ### 设备配置
 
-`/sd/apps/trae_monitor/config.json` 的基础字段：
+`/sd/apps/trae_monitor/config.json` 的字段（M3）：
 
 ```json
 {
-  "base_url": "http://192.168.1.10:17890",
+  "base_url": "http://192.0.2.10:17890",
   "device_token": "replace-with-collector-token",
   "refresh_sec": 60,
-  "stale_after_sec": 180
+  "stale_after_sec": 180,
+  "scroll_sec": 3,
+  "tips_sec": 10,
+  "max_items": 0
 }
 ```
 
 - 缺少配置或字段非法时显示“未配置”引导页，说明将 `config.example.json` 复制为 `config.json` 并填写采集器地址与 Token。
 - `refresh_sec` 最小 15 秒，默认 60 秒；`stale_after_sec` 默认 180 秒。
+- 展示配置（M3 精简三项，写入设备 `config.json`，由采集器设备部署引导生成）：
+  - `scroll_sec`：最新话题/活动滚动间隔秒数，默认 3，范围 1–60（设备端越界时夹取）。
+  - `tips_sec`：底部 tips 轮播间隔秒数，默认 10，范围 1–120。
+  - `max_items`：最新话题/活动各自最多展示条数，默认 0 表示不限制（取快照返回的全部条目），范围 0–50。
+  - 旧设备配置缺少这三项时按默认值运行，无需迁移。
 - Token 保存在 SD 卡上，属于物理可读的局域网共享密钥；只用于只读接口，可随时在采集器重新生成。
-- `display` 为可配置展示模型；v1 首版先固定单屏布局，M2 不读取 `display` 配置。原“区块轮播”方向已由 2026-12-27 用户建议替代（同屏固定区块 + 区块内滚动），原候选字段 `rotation_sec`、`sections` 作废；展示配置项在 M3 为默认布局增加（滚动节奏、条目数、区块开关等，具体字段 M3 确认），不做整页替换/多布局切换。
+- `display` 为可配置展示模型；v1 首版固定单屏布局，不读取 `display` 配置。原“区块轮播”方向已由 2026-12-27 用户建议替代（同屏固定区块 + 区块内滚动），原候选字段 `rotation_sec`、`sections` 作废；M3 只开放上述三项展示配置，不做整页替换/多布局切换，也不提供区块开关。
 
 ### 页面与信息架构（2026-12-27 已确认）
 
@@ -512,13 +520,13 @@ M0-B 原型说明：M0-B 的 `main.lua` 曾为单屏静态原型，仅用于验�
      - 左栏“最新话题”：`community.latest_topics`（最多 8 条）逐条展示，每条展示标题与必要元信息（分类/回复/浏览，按空间裁剪）。
      - 右栏“活动”：仅展示 `activities.live`（进行中）逐条内容，不展示 `upcoming`/`recent_past`；栏头显示进行中数量（`活动 进行中 N`），无进行中时显示“暂无进行中活动”；每条展示标题与必要元信息（结束日期/浏览，按空间裁剪）。
      - **标题与溢出控制**：标题内容区宽 138px（左右 3px 内边距），按 `zh_cn_12` 真实字宽（CJK 约 12px、ASCII 约 7px、空格 3px、行高 16px）换行，最多四行、固定高度 64px，行宽尽量填满；ASCII 单词尽量不拆开；超出末尾加省略号。元信息单行按像素宽度截断：话题显示“分类 · 浏览 N”，活动显示“浏览 N · 至 MM-DD”，避免截断分类等关键信息。
-     - **滚动规则**：两个区域逐条定时上移，一次一条，3 秒/条，到末尾循环；快照刷新只更新列表数据，不得重置当前条目索引；列表变短时索引收敛到有效范围。
+     - **滚动规则**：两个区域逐条定时上移，一次一条，默认 3 秒/条（`scroll_sec` 可配置），到末尾循环；快照刷新只更新列表数据，不得重置当前条目索引；列表变短时索引收敛到有效范围；`max_items > 0` 时只取列表前 N 条。
   4. **个人区域左右分栏**：
      - 左侧“个人点数”：展示个人点数（`personal.points`）与今日点数（`personal.today_points`）。
      - 右侧“未读/私信”：展示未读通知与未读私信计数；非 0 计数使用错误色 `#EF4444`，为 0 时使用次文字色；不再展示最新提醒/回复话题。
      - `personal.status` 为 `disabled`/`expired` 时保留左右结构：左侧点数显示 `--` 占位，右侧显示登录引导/重新登录提示，不显示旧个人数据；`error` 时显示上次数值，并在底部 tips 增加“个人数据获取异常，显示上次数据”。
-- **底部 tips 行**：保留底部提示行，改为 tips 轮播；多条 tips 时一次显示一条、10 秒/条循环；tips 至少包含“HOME 退出”与当前刷新/重试节奏提示（如“每 15 秒刷新”“15 秒后重试”）。
-- **配置能力**：展示配置项留到 M3（仅针对默认单屏布局）；v1 不做整页替换/多布局切换。
+- **底部 tips 行**：保留底部提示行，改为 tips 轮播；多条 tips 时一次显示一条、默认 10 秒/条（`tips_sec` 可配置）循环；tips 至少包含“HOME 退出”与当前刷新/重试节奏提示（如“每 15 秒刷新”“15 秒后重试”）。
+- **配置能力**：M3 已为默认单屏布局开放 `scroll_sec`、`tips_sec`、`max_items` 三项配置；v1 不做整页替换/多布局切换。
 - **空状态**：区块无数据时显示“暂无数据”，不显示空白页面；`personal.status` 为 `disabled`/`expired` 时保留左右结构并显示登录引导，不显示 `null` 占位。
 
 ### 视觉规范
@@ -539,7 +547,7 @@ M0-B 原型说明：M0-B 的 `main.lua` 曾为单屏静态原型，仅用于验�
 
 - `key.on(key.HOME, ...)`：`key.SHORT` 调用 `app.exit()`；系统 HOME 退出路径同时生效。
 - 其余按键 v1 不实现（仅 HOME 退出）；手动刷新/滚动控制等按键后续按需确认。
-- 定时器：`tmr.create()` 创建轮询、区块滚动（最新话题/活动 3 秒/条）与 tips 轮播（10 秒/条）定时器；回调中检查 `app.exiting()` 和运行标志，退出后忽略迟到响应。
+- 定时器：`tmr.create()` 创建轮询、区块滚动（最新话题/活动，默认 3 秒/条，读 `scroll_sec`）与 tips 轮播（默认 10 秒/条，读 `tips_sec`）定时器；回调中检查 `app.exiting()` 和运行标志，退出后忽略迟到响应。
 - 滚动状态：最新话题、活动与 tips 的当前索引保存在内存状态中；快照刷新只替换数据并收敛索引，不重置为 0。
 - 退出清理：停止并注销所有定时器、调用 `key.off()`、将运行标志置为 `false`。
 - 网络请求：同一时刻只允许一个在途请求；超时 5 秒；失败后退避（60 → 120 → 300 秒），成功后恢复 `refresh_sec`。
@@ -603,16 +611,16 @@ M0-B 原型说明：M0-B 的 `main.lua` 曾为单屏静态原型，仅用于验�
 
 - **交付形态**：
   - 可独立运行的 exe（`--no-bundle`），用于本地直接运行与排障。
-  - 安装包优先 NSIS；MSI 按需补充。`bundle.targets` 在 M3 明确为实际要发布的 target，避免无意义地同时构建全部格式。
-- **二进制命名**：当前 `productName` 为 `TRAE Community Monitor`，Cargo 二进制名为 `collector.exe`；M3 决定最终对外 exe 名称（必要时通过 `mainBinaryName` 或 Cargo 包名统一），避免与 HoloCubic 应用包混淆。
+  - 安装包使用 NSIS（`bundle.targets = ["nsis"]`），安装模式 `currentUser`（安装到用户目录，无需管理员权限），语言 `SimpChinese`；MSI 按需补充。
+- **二进制命名**：对外统一为“TRAE社区监控”（`productName` 与 `mainBinaryName` 均为 `TRAE社区监控`，窗口标题、托盘 tooltip、管理界面标题、登录窗口标题同步；Cargo 包名仍为 `collector`）。与设备端应用同名（D-034、D-035）。
 - **图标**：安装包/exe/托盘统一使用 `src-tauri/icons/icon.ico`（或由同一源图生成的多尺寸图标）；HoloCubic 应用的 `main.png` 独立维护，不混用。
 - **WebView2**：Windows 11 通常自带 WebView2 Runtime；安装包按 Tauri 默认策略处理 WebView2 依赖，并在干净 Windows 环境验证缺少/已有 WebView2 两种情况。
 - **签名与提示**：v1 不默认配置代码签名；未签名 exe 可能触发 SmartScreen 提示，发布说明中如实告知，不宣称“已签名/免警告”。
-- **版本信息**：安装包、exe 属性、应用内“关于”与 `Cargo.toml` / `package.json` 版本保持一致。
+- **版本信息**：M3 发布版本统一为 `1.0.0`（`Cargo.toml`、`tauri.conf.json`、`package.json` 一致）；HoloCubic 应用包版本独立为 `0.1.0`（`app.info`）。
 
 ### 托盘图标与后台常驻（M1 已实现）
 
-- **启用方式**：`tauri` crate 启用 `tray-icon` feature，在应用 `setup` 中创建 `TrayIconBuilder`；图标使用 `app.default_window_icon()`（`src-tauri/icons/` 应用图标），tooltip 为“TRAE 社区监控 · 后台运行中”。
+- **启用方式**：`tauri` crate 启用 `tray-icon` feature，在应用 `setup` 中创建 `TrayIconBuilder`；图标使用 `app.default_window_icon()`（`src-tauri/icons/` 应用图标），tooltip 为“TRAE社区监控 · 后台运行中”。
 - **托盘菜单**：
   - “显示主窗口”：显示、取消最小化并聚焦主窗口。
   - “打开社区登录”：显示/创建登录窗口。
@@ -623,25 +631,45 @@ M0-B 原型说明：M0-B 的 `main.lua` 曾为单屏静态原型，仅用于验�
 - **登录窗口**：关闭登录窗口后仍可按需创建同数据目录的隐藏窗口读取 Cookie；真正退出应用时清理所有窗口。
 - **验证**：M1 已验证托盘图标显示、关闭到托盘后后台继续运行、单实例唤起；托盘“退出”与 M3 安装包场景、Explorer 重启后图标恢复与高 DPI 显示在后续回归。
 
-### 引导安装程序（M3）
+### 引导安装程序（M3 已实现）
 
-目标：降低首次部署门槛，由 Windows 端安装程序引导完成采集器与 HoloCubic 应用的整体安装。
+目标：降低首次部署门槛，由 Windows 端采集器主界面引导完成设备连接、应用推送与启动确认。细节已按 2026-12-27 用户确认（Q-011）。
 
-流程（2026-12-27 用户确认方向，细节见 Q-011）：
+主界面新增“设备部署引导”卡片，按 5 个步骤展示（实现于 `collector/src-tauri/src/deploy.rs`、`collector/src/main.ts`、`collector/index.html`）：
 
-1. **Windows 端安装**：安装采集器（NSIS 安装包），启动后进入引导流程。
-2. **引导连接 HoloCubic 设备**：引导用户确认设备已联网并填写/确认设备地址，检查设备可达性与固件文件接口可用性。
-3. **推送应用到设备**：将 `holocubic-app/package/` 应用包上传到设备 `/sd/apps/trae_monitor/`；同时生成/更新设备 `config.json`（`base_url` 指向采集器局域网地址、`device_token` 与采集器配置一致、刷新与过期阈值按默认值）。
-4. **引导重启设备并启动应用**：引导用户重启设备（或调用可用接口重启），在 Launcher 中打开“TRAE 社区监控”应用并确认拉取成功。
-5. **启动 Windows 端采集器**：确认采集器局域网监听与 Token 已生效，完成引导。
+1. **准备采集器（局域网模式）**：
+   - 检测 `lan_enabled` 与 `device_token`；未就绪时提供“启用局域网并生成 Token”按钮：写入 `config.toml` 的 `lan_enabled = true`，缺少 Token 时用 `getrandom` 生成 32 字节随机值（64 位十六进制）；保留配置中的其他键。
+   - 写入后需重启采集器生效，提供“重启采集器”按钮：通过 `cmd /C ping ... & start`（使用 `CommandExt::raw_arg` 原样传参，避免 MSVC 引号转义破坏命令）延迟约 2 秒启动新实例，旧实例 400ms 后退出（释放单实例锁与端口）。
+2. **连接 HoloCubic 设备**：
+   - 用户手动输入设备地址（IP 或 `IP:端口`，默认补 `http://`，仅允许主机/端口字符），点击“检测设备”调用设备 `GET /api/system/fs/stat?path=/sd/apps/trae_monitor/app.info` 与 `config.json`、`main.lua` 的 stat，显示可达性、是否已安装、是否需要更新（`main.lua` 大小与内嵌版本不一致）以及 `config.json` 是否存在。
+   - 设备地址保存到 `%LOCALAPPDATA%\com.holocubic.trae-monitor\guide.json`（同时保存三项展示配置）。
+3. **推送应用与设备配置**：
+   - 应用包 8 个文件在编译期通过 `include_bytes!` 嵌入 exe（`main.lua`、`app.info`、`info.html`、`main.png`、`config.example.json`、`font/zh_cn_12.bin`、`font/zh_cn_16.bin`、`font/OFL-NotoSansCJK.txt`，约 850 KB）。
+   - 点击“检查并推送到设备”先调用 `prepare_push` 生成计划：计算本机到设备网卡的本机 IP（UDP connect 选路，不发包），得到采集器地址 `http://<本机IP>:<port>`；若设备已存在 `config.json`，界面展示其大小并让用户选择“覆盖设备 config.json”或“保留现有配置”（用户确认前不写入）。
+   - 推送时依次调用 `POST /api/system/fs/mkdir` 确保 `/sd/apps/trae_monitor` 与 `font` 目录存在，再 `PUT /api/system/fs/upload` 上传全部文件（单文件超时 20 秒），最后按用户选择写入或保留 `config.json`。
+   - 生成的设备 `config.json`：`base_url` 为采集器局域网地址、`device_token` 为采集器 Token、`refresh_sec=60`、`stale_after_sec=180`、`scroll_sec`/`tips_sec`/`max_items` 取界面三项（范围 1–60 / 1–120 / 0–50）。
+   - 设备未开启局域网或缺少 Token 时拒绝推送并提示先完成步骤 01。
+4. **重启设备并启动应用**：
+   - 实测设备固件无重启接口（`/api/system/reboot`、`/api/system/restart` 均 404）且无文件读取接口（`/api/system/fs/read` 404），因此只展示手动步骤：重启设备 → Launcher 短按 `DOWN` 重新扫描并打开“TRAE社区监控” → 等待首次拉取。
+   - 采集器在每次有效 Token 的 `/api/v1/snapshot` 请求时记录最近拉取时间与累计次数（`device_last_pull_at`、`device_pull_count`，内存态）；界面轮询显示最近拉取时间，推送后的新拉取会标记“设备已成功连接并拉取快照”，5 分钟内有拉取则部署状态显示“设备在线”。
+5. **启动采集器与收尾**：
+   - 展示采集器运行状态，提供“打开社区登录窗口”与“开机自动启动采集器”开关（HKCU `Run` 键值名 `TRAE社区监控`，值为当前 exe 路径）。
 
-- 失败路径：设备不可达、上传失败、Token 不一致、重启超时、应用未拉取成功时给出明确提示与重试/手动兜底步骤（手动复制应用包、手动重启、手动填写配置）。
-- 约束：不覆盖用户未确认的设备配置；不上传任何 Cookie、Token 之外的个人数据（设备仅保存设备 Token）；引导过程日志不记录设备 Token 明文。
-- 具体设备连接/发现方式、推送覆盖策略与重启/启动应用方式在 M3 开工前确认（Q-011）。
+失败路径与兜底：设备不可达/超时（6 秒超时提示检查地址与网络）、上传失败（提示具体文件名与错误）、未开启局域网（提示先完成步骤 01）、`config.json` 冲突（用户确认覆盖或保留）、设备未拉取（展示手动步骤与最近拉取时间；保留 `info.html` 手动配置说明）。
+
+约束：不上传任何 Cookie、账号或个人信息（设备仅保存设备 Token 与展示配置）；日志不记录设备 Token 明文；覆盖已有 `config.json` 必须由用户显式确认。
+
+### 开机自启与运行统计（M3 已实现）
+
+- **开机自启**：使用 `winreg` 读写 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 下名为 `TRAE社区监控` 的字符串值（当前 exe 路径）；管理界面步骤 05 提供开关，非 Windows 平台返回不支持。
+- **请求统计**：`RequestMetrics` 统计论坛 HTTP 请求总数、失败数与最近失败时间；公开与私信客户端在 `get_json` 统一埋点，管理界面“论坛请求 总数 / 失败”展示。
+- **私信刷新单飞**：`Collector.private_refreshing` 原子标志保证后台循环与手动“检查登录态”不会并发请求论坛；并发调用返回“个人数据正在刷新，请稍候再试”。
+- **响应缓存与退避**：继续使用来源失败保留旧值、`stale` 标记、`Retry-After` 与指数退避（30 秒起，上限 15 分钟）；个人数据刷新失败保留上次值。
+- **设备拉取记录**：`/api/v1/snapshot` 授权通过且成功返回快照时记录最近拉取时间与累计次数，用于引导流程确认设备已连接。
 
 ### 本地界面安全加固
 
-- M0-A 原型为便于调试将 `app.security.csp` 设为 `null`；M3 发布前为本地管理界面配置 CSP，仅允许本地资源与 Tauri IPC，不放开远程脚本。
+- `app.security.csp` 已由 `null` 改为：`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost`，仅允许本地资源、内联样式与 Tauri IPC，不放开远程脚本。
 - 托盘菜单不展示账号、通知正文或 Token；登录窗口继续保持无 Tauri IPC 权限。
 
 ## 扩展点
@@ -657,7 +685,7 @@ M0-B 原型说明：M0-B 的 `main.lua` 曾为单屏静态原型，仅用于验�
 1. ~~**Q-008 单屏布局细节**~~：已在 2026-12-27 确认，见[页面与信息架构](#页面与信息架构2026-12-27-已确认)与 [D-027](05-records.md#决策记录)。
 2. ~~**Q-009 活动规则细节**~~：已在 M1 抽样确认并固化，见[采集端规则](#采集端规则m1-抽样后固化)、[D-021/D-022](05-records.md#决策记录) 与 `collector/config.example.toml`。
 3. ~~**Q-010 个人点数口径**~~：已在 2026-12-27 确认，见[个人数据与提醒归一化](#个人数据与提醒归一化m1-已实现点数-m2)与 [D-026](05-records.md#决策记录)。
-4. **Q-011 M3 引导安装程序细节**：设备连接/发现方式、推送文件与设备配置覆盖策略、重启设备与启动应用方式、失败提示与手动兜底。
+4. ~~**Q-011 M3 引导安装程序细节**~~：已在 2026-12-27 确认并实现：手动输入设备地址 + 自动检测；设备已有 `config.json` 时询问用户是否覆盖；设备无重启接口，引导手动重启并检测设备拉取；M3 展示配置为 `scroll_sec`/`tips_sec`/`max_items` 三项；Windows 对外名称“TRAE社区监控”；见[引导安装程序](#引导安装程序m3-已实现)与 [D-035](05-records.md#决策记录)。
 5. 管理界面是否需要中文/英文双语；v1 默认中文。
 6. 是否允许手动刷新按键；v1 仅自动刷新，避免与布局按键冲突。
 7. 未登录时个人区域是否展示公开用户摘要；v1 不展示，仅显示登录引导。

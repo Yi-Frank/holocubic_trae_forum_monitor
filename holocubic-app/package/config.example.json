@@ -2,5 +2,8 @@
   "base_url": "http://192.168.1.10:17890",
   "device_token": "replace-with-collector-token",
   "refresh_sec": 60,
-  "stale_after_sec": 180
+  "stale_after_sec": 180,
+  "scroll_sec": 3,
+  "tips_sec": 10,
+  "max_items": 0
 }

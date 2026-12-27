@@ -2,7 +2,9 @@ use super::{FORUM_BASE_URL, FetchError, get_json};
 use crate::normalize::{
     ALERTS_MAX, Alert, TITLE_MAX_CHARS, clean_title, normalize_timestamp, topic_url, truncate_chars,
 };
+use crate::state::RequestMetrics;
 use serde_json::Value;
+use std::sync::Arc;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SessionInfo {
@@ -32,13 +34,15 @@ pub enum PrivateError {
 pub struct ForumPrivateClient {
     base_url: String,
     client: reqwest::Client,
+    metrics: Option<Arc<RequestMetrics>>,
 }
 
 impl ForumPrivateClient {
-    pub fn new(client: reqwest::Client) -> Self {
+    pub fn new(client: reqwest::Client, metrics: Option<Arc<RequestMetrics>>) -> Self {
         Self {
             base_url: FORUM_BASE_URL.to_string(),
             client,
+            metrics,
         }
     }
 
@@ -47,12 +51,13 @@ impl ForumPrivateClient {
         Self {
             base_url: base_url.into().trim_end_matches('/').to_string(),
             client,
+            metrics: None,
         }
     }
 
     pub async fn fetch_session(&self, cookie: &str) -> Result<SessionInfo, PrivateError> {
         let url = format!("{}/session/current.json", self.base_url);
-        let value = get_json(&self.client, &url, Some(cookie))
+        let value = get_json(&self.client, &url, Some(cookie), self.metrics.as_deref())
             .await
             .map_err(map_private_error)?;
         parse_session(&value).ok_or(PrivateError::NotLoggedIn)
@@ -60,7 +65,7 @@ impl ForumPrivateClient {
 
     pub async fn fetch_notifications(&self, cookie: &str) -> Result<Vec<Alert>, PrivateError> {
         let url = format!("{}/notifications.json?limit=10", self.base_url);
-        let value = get_json(&self.client, &url, Some(cookie))
+        let value = get_json(&self.client, &url, Some(cookie), self.metrics.as_deref())
             .await
             .map_err(map_private_error)?;
         if value
@@ -75,13 +80,17 @@ impl ForumPrivateClient {
 
     pub async fn fetch_user_summary(&self, username: &str, cookie: &str) -> Option<UserSummary> {
         let url = self.user_url(&[username, "summary.json"])?;
-        let value = get_json(&self.client, &url, Some(cookie)).await.ok()?;
+        let value = get_json(&self.client, &url, Some(cookie), self.metrics.as_deref())
+            .await
+            .ok()?;
         parse_user_summary(&value)
     }
 
     pub async fn fetch_user_trust_level(&self, username: &str, cookie: &str) -> Option<u64> {
         let url = self.user_url(&[&format!("{username}.json")])?;
-        let value = get_json(&self.client, &url, Some(cookie)).await.ok()?;
+        let value = get_json(&self.client, &url, Some(cookie), self.metrics.as_deref())
+            .await
+            .ok()?;
         parse_user_trust_level(&value)
     }
 
@@ -97,7 +106,9 @@ impl ForumPrivateClient {
             Some(period) => format!("{}/leaderboard/1.json?period={period}", self.base_url),
             None => format!("{}/leaderboard/1.json", self.base_url),
         };
-        let value = get_json(&self.client, &url, Some(cookie)).await.ok()?;
+        let value = get_json(&self.client, &url, Some(cookie), self.metrics.as_deref())
+            .await
+            .ok()?;
         parse_leaderboard_score(&value, username)
     }
 

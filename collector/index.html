@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>TRAE 社区监控 · 采集器</title>
+    <title>TRAE社区监控</title>
     <link rel="stylesheet" href="/src/styles.css" />
     <script type="module" src="/src/main.ts" defer></script>
   </head>
@@ -12,8 +12,8 @@
     <main class="app">
       <header class="hero">
         <div class="hero-copy">
-          <span class="eyebrow">HOLOCUBIC TRAE MONITOR · M1</span>
-          <h1>采集器控制台</h1>
+          <span class="eyebrow">HOLOCUBIC TRAE MONITOR · M3 采集器</span>
+          <h1>TRAE社区监控</h1>
           <p>
             采集 TRAE 社区公开数据与活动统计，向 HoloCubic 提供只读快照。登录社区后由 Rust
             读取会话并采集个人数据与提醒（含点数）；Cookie 与 Token 不会显示在界面或日志中，个人数据仅保存在内存。
@@ -24,6 +24,120 @@
           <span class="mark-core"></span>
         </div>
       </header>
+
+      <section class="card deploy-card" aria-labelledby="deploy-title">
+        <div class="card-head">
+          <h2 id="deploy-title">设备部署引导</h2>
+          <span id="deploy-pill" class="pill idle">等待配置</span>
+        </div>
+
+        <div class="deploy-step" id="step-collector">
+          <div class="step-head">
+            <span class="step-index">01</span>
+            <div>
+              <h3>准备采集器（局域网模式）</h3>
+              <p id="collector-ready-text" class="step-desc">正在读取局域网配置…</p>
+            </div>
+          </div>
+          <div class="step-actions">
+            <button id="enable-lan" class="btn" type="button">启用局域网并生成 Token</button>
+            <button id="restart-collector" class="btn" type="button">重启采集器</button>
+          </div>
+          <p id="lan-result-text" class="step-result" hidden></p>
+        </div>
+
+        <div class="deploy-step" id="step-connect">
+          <div class="step-head">
+            <span class="step-index">02</span>
+            <div>
+              <h3>连接 HoloCubic 设备</h3>
+              <p class="step-desc">
+                确认设备已联网，填写设备局域网地址（例如 <code>192.168.1.50</code>），然后检测连通性。
+              </p>
+            </div>
+          </div>
+          <div class="field-row">
+            <label for="device-host">设备地址</label>
+            <input
+              id="device-host"
+              type="text"
+              placeholder="192.168.1.50"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button id="detect-device" class="btn" type="button">检测设备</button>
+          </div>
+          <p id="device-probe-text" class="step-result">尚未检测设备</p>
+        </div>
+
+        <div class="deploy-step" id="step-push">
+          <div class="step-head">
+            <span class="step-index">03</span>
+            <div>
+              <h3>推送应用与设备配置</h3>
+              <p class="step-desc">
+                将内嵌的 TRAE社区监控 应用包（<span id="app-files-info">—</span>）上传到设备
+                <code>/sd/apps/trae_monitor/</code>，并生成设备 <code>config.json</code>（采集器局域网地址、设备
+                Token、刷新 60 秒/过期 180 秒与下方展示配置）。
+              </p>
+            </div>
+          </div>
+          <div class="field-row display-config">
+            <label for="scroll-sec">滚动间隔（秒）</label>
+            <input id="scroll-sec" type="number" min="1" max="60" step="1" value="3" />
+            <label for="tips-sec">tips 间隔（秒）</label>
+            <input id="tips-sec" type="number" min="1" max="120" step="1" value="10" />
+            <label for="max-items">每区条数（0 不限）</label>
+            <input id="max-items" type="number" min="0" max="50" step="1" value="0" />
+          </div>
+          <div class="step-actions">
+            <button id="push-device" class="btn primary" type="button">检查并推送到设备</button>
+          </div>
+          <div id="config-conflict" class="confirm-box" hidden>
+            <p id="config-conflict-text"></p>
+            <div class="step-actions">
+              <button id="overwrite-yes" class="btn primary" type="button">覆盖设备 config.json</button>
+              <button id="overwrite-no" class="btn" type="button">保留现有配置</button>
+            </div>
+          </div>
+          <p id="push-result-text" class="step-result">尚未推送</p>
+        </div>
+
+        <div class="deploy-step" id="step-restart">
+          <div class="step-head">
+            <span class="step-index">04</span>
+            <div>
+              <h3>重启设备并启动应用</h3>
+              <p class="step-desc">设备固件未提供重启接口，请按以下步骤手动操作：</p>
+            </div>
+          </div>
+          <ol class="step-list">
+            <li>重启 HoloCubic 设备（断电重启或设备菜单中的重启）。</li>
+            <li>在设备 Launcher 中短按 <code>DOWN</code> 重新扫描应用，然后打开 <strong>TRAE社区监控</strong>。</li>
+            <li>等待设备完成首次拉取，下方状态会显示最近一次设备拉取时间。</li>
+          </ol>
+          <p id="pull-status-text" class="step-result">尚未检测到设备拉取</p>
+        </div>
+
+        <div class="deploy-step" id="step-finish">
+          <div class="step-head">
+            <span class="step-index">05</span>
+            <div>
+              <h3>启动采集器与收尾</h3>
+              <p class="step-desc">
+                采集器已在后台运行；如需个人点数与未读提醒，请在电脑端登录社区。可按需开启开机自启。
+              </p>
+            </div>
+          </div>
+          <div class="step-actions">
+            <button id="finish-login" class="btn" type="button">打开社区登录窗口</button>
+            <label class="switch-row" for="autostart-toggle">
+              <input id="autostart-toggle" type="checkbox" />
+              <span>开机自动启动采集器</span>
+            </label>
+          </div>
+        </div>
+      </section>
 
       <section class="grid">
         <article class="card status-card">
@@ -56,6 +170,14 @@
             <div>
               <dt>个人来源</dt>
               <dd id="private-source">—</dd>
+            </div>
+            <div>
+              <dt>论坛请求 总数 / 失败</dt>
+              <dd id="request-stats">—</dd>
+            </div>
+            <div>
+              <dt>设备拉取 最近 / 次数</dt>
+              <dd id="device-pull">—</dd>
             </div>
           </dl>
 

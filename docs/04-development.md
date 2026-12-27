@@ -1,15 +1,16 @@
 # 开发指南
 
-> 状态：已确认（范围）；M0/M1/M2 已完成，M3 未开始  
-> 更新日期：2026-12-27
+> 状态：已确认（范围）；M0/M1/M2/M3 已完成（M3 已获用户真机确认）  
+> 更新日期：2026-12-28
 
 ## 当前仓库状态
 
 - M1 已完成：采集器已在 `collector/` 实现配置、公开数据源、活动识别统计、SQLite 公开快照、调度与退避、本地只读 API（Token 校验）、登录态个人数据与提醒；运行说明见 [collector/README.md](../collector/README.md)。
-- M2 已完成（用户真机确认）：登录窗口、个人数据、提醒、管理界面与安全自查基础已在 M1 落地；本轮补充个人点数采集（`/leaderboard/1.json` 与 `?period=daily` → `personal.points`/`personal.today_points`）与 HoloCubic 固定单屏布局（3 秒逐条滚动、10 秒 tips、左右分栏、非 0 红色、失效左右结构占位、数字紧凑表示、按真实字宽排版）；设计见 [系统设计](03-design.md#页面与信息架构2026-12-27-已确认)。展示配置项留到 M3。
+- M2 已完成（用户真机确认）：登录窗口、个人数据、提醒、管理界面与安全自查基础已在 M1 落地；补充个人点数采集（`/leaderboard/1.json` 与 `?period=daily` → `personal.points`/`personal.today_points`）与 HoloCubic 固定单屏布局（3 秒逐条滚动、10 秒 tips、左右分栏、非 0 红色、失效左右结构占位、数字紧凑表示、按真实字宽排版）；设计见 [系统设计](03-design.md#页面与信息架构2026-12-27-已确认)。
+- M3 已完成（2026-12-28 用户真机确认）：Windows 端对外名称统一“TRAE社区监控”（版本 `1.0.0`），设备端应用名“TRAE社区监控”（`app.info`/`main.lua`/`info.html`）；设备端新增 `scroll_sec`/`tips_sec`/`max_items` 三项展示配置；采集器新增设备部署引导（`deploy.rs` + 管理界面步骤 01–05）、开机自启、请求统计与私信刷新单飞、设备拉取记录、CSP 加固与 NSIS 安装包配置。本机与真机联调验证通过（V-014/V-015），重启缺陷 DEF-20261227-08 已修复复验；用户已确认真机重启应用后新应用名与三项配置生效（V-013）。
 - M0-A 登录窗口与 Cookie 读取逻辑保留并整合进 M1；M0-B 的 `holocubic-app/package/` 与 `scripts/m0b-snapshot-server.mjs` 保留，其中临时快照服务仅用于 M0-B 样例验证，不再用于 M1 联调。
-- 设备端已按 M2 固定单屏布局重构并上传到设备 `/sd/apps/trae_monitor/`（`config.json` 未覆盖），用户已确认真机显示正常。
-- 最新便携 release exe：`artifacts/TRAE-Community-Monitor-M2.exe`（约 9.8 MB；`artifacts/` 被忽略，不提交）；M1 与 M0-A exe 保留在 `artifacts/`。
+- 设备端已更新为 M3 版本（应用名去空格、三项展示配置默认值兼容旧 `config.json`），已通过设备部署引导推送到 `/sd/apps/trae_monitor/`（含新 `config.json`），用户已确认真机生效。
+- 历史便携 release exe：`artifacts/TRAE-Community-Monitor-M0A.exe`、`M1.exe`、`M2.exe`（`artifacts/` 被忽略，不提交）；M3 产物：`artifacts/TRAE社区监控-1.0.0.exe`（11,364,864 字节）与 `artifacts/TRAE社区监控_1.0.0_x64-setup.exe`（NSIS 安装包，4,185,952 字节）。
 
 ## M0-B 设备拉取验证
 
@@ -40,8 +41,8 @@ curl.exe -sS -H "X-Device-Token: m0b-local-token" -o NUL -w "%{http_code}`n" htt
 ### 2. 部署 HoloCubic 应用包
 
 1. 将 `holocubic-app/package/` 内的全部文件复制到设备 `/sd/apps/trae_monitor/`。也可通过设备固件文件 API `PUT /api/system/fs/upload?path=...` 上传，目录用 `POST /api/system/fs/mkdir?path=...` 创建。
-2. 将设备上的 `config.example.json` 复制为 `config.json`，把 `base_url` 改为电脑局域网地址（例如 `http://192.168.50.100:17890`），`device_token` 与临时服务一致。
-3. 在 Launcher 中短按 `DOWN` 重新扫描应用（或重启设备），然后打开 **TRAE 社区监控**。
+2. 将设备上的 `config.example.json` 复制为 `config.json`，把 `base_url` 改为电脑局域网地址（例如 `http://192.0.2.10:17890`），`device_token` 与临时服务一致。
+3. 在 Launcher 中短按 `DOWN` 重新扫描应用（或重启设备），然后打开 **TRAE社区监控**。
 
 `config.json` 属于本机配置，不提交到仓库；仓库只保留 `config.example.json`。
 
@@ -79,7 +80,7 @@ device_token = "<至少 32 个字符的随机值>"
 ### 2. 构建与测试
 
 ```pwsh
-# Rust 格式、静态检查与 47 项单元/集成测试
+# Rust 格式、静态检查与单元/集成测试（M3 共 55 项）
 cargo fmt --manifest-path collector/src-tauri/Cargo.toml --all -- --check
 cargo clippy --manifest-path collector/src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo test --manifest-path collector/src-tauri/Cargo.toml
@@ -90,15 +91,20 @@ pnpm --dir collector build
 # 便携 release exe（推荐；会自动构建前端并启用 custom-protocol 嵌入资源）
 pnpm --dir collector tauri build --no-bundle
 
+# NSIS 安装包（productName/mainBinaryName 均为 TRAE社区监控，targets 为 ["nsis"]）
+pnpm --dir collector tauri build
+
 # 或手动分步构建：必须显式启用 custom-protocol，否则 exe 会加载 localhost:1420 并显示“无法访问此页面”
 pnpm --dir collector build
 cargo build --manifest-path collector/src-tauri/Cargo.toml --release --features custom-protocol
 ```
 
 - **重要**：不要只执行不带特性的 `cargo build --release`；缺少 `custom-protocol` 时前端资源不会嵌入 exe（见 [DEF-20261227-01](06-defects.md#def-20261227-01-m1-release-exe-主窗口显示无法访问此页面)）。
-- 本机访问 crates.io 索引较慢时，可在上述 Cargo 命令后追加 `--config 'source.crates-io.replace-with="rsproxy-sparse"' --config 'source.rsproxy-sparse.registry="sparse+https://rsproxy.cn/index/"'` 临时使用镜像；该参数只影响当次命令，不修改仓库配置。使用 Tauri CLI 时可在临时 `~/.cargo/config.toml` 中配置同一镜像，构建完成后移除。
+- 本机访问 crates.io 索引较慢时，可在上述 Cargo 命令后追加 `--config 'source.crates-io.replace-with="rsproxy-sparse"' --config 'source.rsproxy-sparse.registry="sparse+https://rsproxy.cn/index/"'` 临时使用镜像；该参数只影响当次命令，不修改仓库配置。使用 Tauri CLI 时可在 `~/.cargo/config.toml` 临时配置同一镜像，构建完成后移除；`CARGO_NET_OFFLINE=true` 会因 `web-sys 0.3.108` 未缓存而解析失败（见 [DEF-20261227-07](06-defects.md#def-20261227-07-m3-tauri-cli-构建卡在-cratesio-索引更新与离线构建失败)）。
+- NSIS 打包依赖 Tauri 工具缓存 `%LOCALAPPDATA%\tauri\NSIS\`（需包含 `Bin/makensis.exe`、`Plugins/x86-unicode/additional/nsis_tauri_utils.dll`、`Stubs/lzma-x86-unicode`、`Stubs/lzma_solid-x86-unicode` 与 `Include/` 模板）；网络无法下载时可按该结构手动补齐，再执行 `pnpm --dir collector tauri build`。
 - 若出现 `cached cgu ... should have an object file` 之类的增量缓存错误，删除 `collector/src-tauri/target/debug/incremental` 或设置 `CARGO_INCREMENTAL=0` 后重试。
 - Tauri 相关版本：`tauri = 2.11.5`、`tauri-build = 2.6.3`、`tauri-plugin-single-instance = 2.4.5`，与 `@tauri-apps/* ~2.11` 对齐；升级时需整体升级并验证托盘/单实例。
+- 新增 Rust 依赖：`getrandom = "0.2"`（生成设备 Token）与 `winreg = "0.56"`（仅 Windows，读写开机自启注册表）。
 
 ### 3. 运行与接口验证
 
@@ -289,7 +295,7 @@ activity_live_window_days = 45
 
 ```json
 {
-  "base_url": "http://192.168.1.10:17890",
+  "base_url": "http://192.0.2.10:17890",
   "device_token": "<与采集器一致的 Token>",
   "refresh_sec": 60,
   "stale_after_sec": 180
@@ -320,11 +326,10 @@ pnpm --dir collector tauri build --no-bundle
 # 或手动构建（必须带 custom-protocol）
 cargo build --manifest-path collector/src-tauri/Cargo.toml --release --features custom-protocol
 
-# 打包安装包（M3 阶段完善）
-pnpm --dir collector tauri build --bundles nsis
+# 打包 NSIS 安装包（M3 已落地）
+pnpm --dir collector tauri build
 
-# 设备端部署（部署脚本尚未落地）
-./scripts/deploy-holocubic.ps1 -DeviceIp 192.168.1.50 -Package ./holocubic-app/package
+# 设备端部署（M3 已改为管理界面“设备部署引导”内置推送；无需独立脚本）
 
 # 本地接口冒烟测试（Token 从本机 config.toml 读取，见 M1 章节）
 curl.exe -H "X-Device-Token: <token>" http://127.0.0.1:17890/api/v1/snapshot
@@ -336,14 +341,14 @@ curl.exe -H "X-Device-Token: <token>" http://127.0.0.1:17890/api/v1/snapshot
 - 若 Tauri 脚手架使用不同包管理器或目录名，以脚手架结果为准并同步更新本文。
 - 部署脚本必须支持只上传 `package/` 内文件，并默认跳过本机 `config.json`，避免覆盖设备配置；首次部署时可显式初始化配置。
 
-### 打包与托盘（托盘已在 M1 实现，安装包在 M3 完善）
+### 打包与托盘（M1 已实现托盘，M3 完成安装包与引导）
 
-- M1 已构建便携 release exe：`collector/src-tauri/target/release/collector.exe`（约 10 MB），并复制到 `artifacts/TRAE-Community-Monitor-M1.exe`（`artifacts/` 被忽略，不提交）。
-- M1 已实现托盘图标、托盘菜单、关闭到托盘与单实例（见 [系统设计](03-design.md#托盘图标与后台常驻m1-已实现) 与 D-024）；当前便携 exe 仍不含安装包、未签名，`tauri.conf.json` 的 `bundle.targets` 仍为 `"all"`，正式安装包与 CSP 加固在 M3 实现。
-- M3 引导安装程序流程：Windows 安装采集器 → 引导连接 HoloCubic → 推送应用与设备配置 → 引导重启设备并启动应用 → 启动采集器；设计与失败路径见 [系统设计](03-design.md#引导安装程序m3)，细节 Q-011 在 M3 开工前确认。
+- M1 已实现托盘图标、托盘菜单、关闭到托盘与单实例（见 [系统设计](03-design.md#托盘图标与后台常驻m1-已实现) 与 D-024）。
+- M3 打包配置：`productName` 与 `mainBinaryName` 均为 `TRAE社区监控`，版本 `1.0.0`；`bundle.targets = ["nsis"]`，`installMode = "currentUser"`，语言 `SimpChinese`；CSP 已加固（见 [系统设计](03-design.md#本地界面安全加固)）；未配置代码签名，SmartScreen 提示如实告知。
+- M3 引导安装程序：采集器主界面“设备部署引导”完成 5 步流程（准备采集器 → 连接设备 → 推送应用与配置 → 重启设备并启动应用 → 启动采集器与收尾）；应用包 8 个文件编译期嵌入 exe（`include_bytes!`），设备配置由引导生成；细节与失败路径见 [系统设计](03-design.md#引导安装程序m3-已实现)。
 - 打包后验证 exe 图标、安装包图标、托盘图标来自同一套 `src-tauri/icons/` 资源；HoloCubic 的 `main.png` 单独维护。
 - 托盘“退出”必须真正停止调度器、本地 HTTP 服务并释放 WebView；关闭主窗口默认只隐藏到托盘。
-- M0-A 的 `app.security.csp` 为 `null`，仅用于开发调试；M3 发布前按设计文档加固。
+- 开机自启：HKCU `Run` 值 `TRAE社区监控` 指向当前 exe；卸载/移动 exe 后需重新设置或关闭。
 
 ## 开发约定
 
@@ -376,9 +381,9 @@ curl.exe -H "X-Device-Token: <token>" http://127.0.0.1:17890/api/v1/snapshot
 
 - 不污染全局命名空间；模块用局部表组织。
 - 使用 `app.current().entry` 推导安装目录；资源使用包内相对路径，LVGL 路径按官方规则把 `/sd/` 映射为 `S:/`。
-- 展示布局由 `display` 配置驱动；v1 只实现首版单屏布局，不在页面逻辑中写死多页切换。
+- 展示布局由固定单屏布局实现；v1 不做多页切换或 `display` 配置；M3 展示配置为设备 `config.json` 的 `scroll_sec`、`tips_sec`、`max_items` 三项（默认 3/10/0，越界夹取）。
 - 网络请求异步执行，同一时刻最多一个在途请求；回调先检查退出标志。
-- 退出时注销所有定时器（轮询、区块滚动 3 秒/条、tips 轮播 10 秒/条）、调用 `key.off()`；真机验证 HOME 退出后重新打开无残留回调。
+- 退出时注销所有定时器（轮询、区块滚动默认 3 秒/条读 `scroll_sec`、tips 轮播默认 10 秒/条读 `tips_sec`）、调用 `key.off()`；真机验证 HOME 退出后重新打开无残留回调。
 - 最新话题、活动与 tips 的当前索引保存在内存状态中；快照刷新只更新数据并收敛索引，不得重置为 0；列表为空时显示“暂无数据”。
 - 设备端 Lua 环境不保证提供 `utf8` 库：字符串拆分按 UTF-8 首字节手动解码；标题换行与元信息截断按 `zh_cn_12.bin` 真实字宽估算（CJK 12px、ASCII 约 7px、行高 16px），不要按字符数估算。
 - JSON 解析用 `pcall` 包裹；字段缺失时使用默认值，不直接索引可能为 `nil` 的嵌套表。
@@ -444,7 +449,8 @@ pnpm --dir collector build
 真机回归清单（每次涉及设备端或接口契约的变更执行）：
 
 - [ ] 首次启动、未配置引导、配置正确后恢复
-- [ ] 单屏布局正常：无顶部标题行、右下角状态标签、单行 `主题/帖子 xxx/xxx` 与日活（标签与数值有间距、字号/颜色有区分、数字紧凑显示 k/m）、最新话题/活动左右分栏逐条滚动（3 秒/条，快照刷新不重置索引，标题按真实字宽最多四行且占满内容区、英文单词不拆、不超出卡片，元信息完整显示分类/浏览）、活动仅展示进行中、个人点数/未读私信分栏、底部 tips 轮播（10 秒/条）
+- [ ] 单屏布局正常：无顶部标题行、右下角状态标签、单行 `主题/帖子 xxx/xxx` 与日活（标签与数值有间距、字号/颜色有区分、数字紧凑显示 k/m）、最新话题/活动左右分栏逐条滚动（默认 3 秒/条，快照刷新不重置索引，标题按真实字宽最多四行且占满内容区、英文单词不拆、不超出卡片，元信息完整显示分类/浏览）、活动仅展示进行中、个人点数/未读私信分栏、底部 tips 轮播（默认 10 秒/条）
+- [ ] 设备配置 `scroll_sec`/`tips_sec`/`max_items` 生效（缺省按 3/10/0；越界夹取；`max_items > 0` 时每区只滚动前 N 条）
 - [ ] 未读通知/未读私信非 0 时红色显示，为 0 时常规颜色；不显示最新提醒/回复话题
 - [ ] 个人点数与今日点数与论坛排行榜一致；缺失或请求失败显示 `--`；未登录/失效保留左右结构（左侧 `--`，右侧引导）且不显示旧数据
 - [ ] 采集器停止/恢复后的离线与自动恢复
@@ -453,6 +459,7 @@ pnpm --dir collector build
 - [ ] 登录态失效后个人区域隐藏旧数据并提示重新登录
 - [ ] HOME 退出后重新打开无残留定时器/回调
 - [ ] 断网 5 分钟后恢复（M1 验收）
+- [ ] 设备部署引导：启用局域网并生成 Token → 重启采集器生效；输入设备地址检测；推送应用与配置；已有 `config.json` 时出现覆盖/保留确认；设备重启打开应用后显示最近拉取时间与次数；开机自启开关生效
 
 ## 发布检查清单
 

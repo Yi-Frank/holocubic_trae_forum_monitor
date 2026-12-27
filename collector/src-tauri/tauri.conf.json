@@ -1,7 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "TRAE Community Monitor",
-  "version": "0.1.0",
+  "productName": "TRAE社区监控",
+  "mainBinaryName": "TRAE社区监控",
+  "version": "1.0.0",
   "identifier": "com.holocubic.trae-monitor",
   "build": {
     "beforeDevCommand": "pnpm dev",
@@ -14,26 +15,35 @@
     "windows": [
       {
         "label": "main",
-        "title": "TRAE 社区监控 · 采集器",
+        "title": "TRAE社区监控",
         "width": 1000,
-        "height": 780,
+        "height": 820,
         "minWidth": 880,
         "minHeight": 640
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost"
     }
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": ["nsis"],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "publisher": "TRAE社区监控",
+    "shortDescription": "TRAE社区监控采集器",
+    "longDescription": "采集 TRAE 社区公开数据、活动统计与登录态个人数据，向 HoloCubic 设备提供只读快照并引导完成设备部署。",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["SimpChinese"]
+      }
+    }
   }
 }

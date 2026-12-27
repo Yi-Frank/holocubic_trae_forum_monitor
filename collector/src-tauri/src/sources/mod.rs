@@ -53,6 +53,19 @@ pub async fn get_json(
     client: &reqwest::Client,
     url: &str,
     cookie: Option<&str>,
+    metrics: Option<&crate::state::RequestMetrics>,
+) -> Result<Value, FetchError> {
+    let result = get_json_inner(client, url, cookie).await;
+    if let Some(metrics) = metrics {
+        metrics.record(result.is_ok());
+    }
+    result
+}
+
+async fn get_json_inner(
+    client: &reqwest::Client,
+    url: &str,
+    cookie: Option<&str>,
 ) -> Result<Value, FetchError> {
     let mut request = client
         .get(url)

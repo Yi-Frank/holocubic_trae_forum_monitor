@@ -1,7 +1,7 @@
 # 项目记录
 
 > 状态：已确认（持续更新）  
-> 最近更新：2026-12-27
+> 最近更新：2026-12-28
 
 本文记录关键决策、工作日志和调研证据。缺陷记录见 [缺陷管理](06-defects.md)。
 
@@ -42,6 +42,11 @@
 | D-031 | 2026-12-27 | 设备端所有业务数字统一使用紧凑表示：`<1000` 原样、`1000–999999` 用 `k`（如 102023→102k、1505→1.5k、19155→19k）、`≥1000000` 用 `m`（如 1234567→1.2m），覆盖统计、点数、未读/私信、回复/浏览等 | 已采用（用户要求） | 保证 320×240 屏幕内数字完整显示；实现为 `fmt_compact`，替代千分位格式化 |
 | D-032 | 2026-12-27 | HoloCubic 内容区按真实字体度量排版：解析 `font/zh_cn_12.bin` 得到 CJK 约 12px、ASCII 约 7px、空格 3px、行高 16px；标题内容区加宽至 138px，按像素宽度最多四行、ASCII 单词尽量不拆；元信息精简为“分类 · 浏览”/“浏览 · 至 MM-DD” | 已采用（用户反馈） | 修复按字符数估算导致提前折行/拆词与元信息“互动交…”截断（DEF-20261227-05）；标题四行固定高度 64px，不超出卡片 |
 | D-033 | 2026-12-27 | 设备端 UTF-8 字符拆分改为按首字节手动解码，不依赖固件 Lua 的 `utf8` 库 | 已采用（缺陷修复） | 固件未提供 `utf8` 库时旧回退按字节拆分，单个中文字符被当作 3 个 12px 字符（36px），导致每行仅 3–4 字（DEF-20261227-06）；手动解码后按真实字符宽度排版 |
+| D-034 | 2026-12-27 | HoloCubic 设备端应用名称去掉中间空格：“TRAE社区监控”（繁体“TRAE社群監控”），同步修改 `app.info`、`main.lua` 配置页标题与 `info.html`；Windows 端采集器名称保持不变 | 已采用（用户要求） | 设备 Launcher 名称长度受限，带空格显示不全 |
+| D-035 | 2026-12-27 | M3 方案确认（Q-011 用户确认）：Windows 端对外名称“TRAE社区监控”，版本 `1.0.0`；引导安装采用手动输入设备地址 + 自动检测（无自动扫描）；设备已有 `config.json` 时询问用户覆盖或保留；设备无重启/读取接口（E-020），引导手动重启并检测设备拉取时间/次数；M3 展示配置为精简三项 `scroll_sec`/`tips_sec`/`max_items`（默认 3/10/0）；NSIS 安装包 `installMode=currentUser`、`SimpChinese`；CSP 加固；开机自启 HKCU Run；新增请求统计与私信刷新单飞 | 已采用（用户确认） | 减少需求、快速完成 v1；不做整页替换/多布局切换，不提供区块开关 |
+| D-036 | 2026-12-27 | 设备应用包 8 个文件在编译期通过 `include_bytes!` 嵌入采集器 exe（约 850 KB），设备部署引导直接读取内嵌字节上传；设备地址与三项展示配置保存到 `guide.json`（不含 Token） | 已采用 | 安装后不依赖源码目录或外部资源路径；覆盖 `config.json` 必须用户确认；日志不记录 Token 明文 |
+| D-037 | 2026-12-27 | 版本策略：Windows 采集器发布版本 `1.0.0`（`Cargo.toml`/`tauri.conf.json`/`package.json` 一致）；HoloCubic 设备应用包版本保持 `0.1.0`（`app.info`，采集器引导显示该版本） | 已采用 | 满足发布版本一致要求，同时避免与设备端独立迭代耦合 |
+| D-038 | 2026-12-28 | M3 收尾整理：精简 `DeployStatus` 中界面未使用的字段（`version`、`bind`、`snapshot_ready`、`personal_status`、`username`），只返回设备部署引导实际使用的字段 | 已采用 | 减少接口与前端类型冗余；不影响任何功能与设备端契约 |
 
 ## 工作日志
 
@@ -120,7 +125,7 @@
 - 本机配置与设备联调：在 `%LOCALAPPDATA%\com.holocubic.trae-monitor\config.toml` 写入 `lan_enabled=true`、监听 `0.0.0.0:17890` 与 64 字符随机 Token；同步更新设备 `/sd/apps/trae_monitor/config.json` 的 `base_url`、Token、15 秒刷新与 45 秒过期阈值（Token 不记录在文档）。
 - 本机实测：`/api/v1/health` 返回 `status=ok`；无 Token 访问快照返回 401；带 Token 快照 9,566 字节（≤ 12 KB），`schema_version=1`，社区统计为真实数据（主题 101,995、帖子 839,095、用户 168,755、日活 1,410、昨日发帖 670），活动统计 63/6/0/57/10，最新/热门话题与分类正常；`personal.status=ok`，登录用户、信任等级、未读计数、摘要字段（获赞/发赞/发帖/主题/访问天数）与 5 条提醒正常返回，提醒类型包含 `liked_consolidated`、`liked`、`post_approved`。
 - 重启恢复验证：停止并重启采集器后，公开快照立即从 SQLite 恢复，随后登录态验证成功并恢复个人字段；单元测试覆盖“恢复时个人状态为 `disabled`”与“来源失败保留旧数据并标记 stale”。
-- 设备联调：监测 20 秒内设备 `192.168.50.102` 与本机 17890 端口持续建立连接（20/20 次命中），说明设备已按新 Token 拉取真实快照；用户已确认设备端数据更新。
+- 设备联调：监测 20 秒内设备与本机 17890 端口持续建立连接（20/20 次命中），说明设备已按新 Token 拉取真实快照；用户已确认设备端数据更新。
 - 日志位于 `%LOCALAPPDATA%\com.holocubic.trae-monitor\logs\collector.log.YYYY-MM-DD`，检查确认不含 Token/Cookie/通知正文。
 - 已知待人工验证项：设备屏幕显示真实数据、设备离线/恢复与 Token 错误提示、登录态失效后个人区域隐藏、HOME 退出重开、断网 5 分钟恢复。
 - 未执行任何 Git 写操作，等待用户审阅并提交。
@@ -206,6 +211,41 @@
 - 已更新 [项目计划](02-plan.md)、[系统设计](03-design.md)、[开发指南](04-development.md)、[可行性分析](01-feasibility.md)、[缺陷管理](06-defects.md) 与 README；新增 D-027、D-028、E-019、V-012、Q-011，更新 Q-008/Q-010/V-009/V-011。
 - 未执行 Git 写操作。
 
+### 2026-12-27（设备端应用名去空格）
+
+- 按用户要求将 HoloCubic 设备端应用名从“TRAE 社区监控”改为“TRAE社区监控”（繁体同步为“TRAE社群監控”），修改 `holocubic-app/package/app.info`、`main.lua` 配置页标题与 `info.html`；Windows 端采集器名称不变（D-034）。
+- 更新文档中设备应用名引用（[开发指南](04-development.md)、[系统设计](03-design.md)、[缺陷管理](06-defects.md)）。
+- 重新上传设备 `app.info`、`main.lua`、`info.html` 并确认设备目录与拉取正常。
+- 未执行 Git 写操作。
+
+### 2026-12-27（M3 实现：展示配置、引导安装与首版打包配置）
+
+- 用户确认 M3 关键口径（Q-011）：手动输入设备地址 + 自动检测；设备已有 `config.json` 时询问是否覆盖；展示配置精简三项；Windows 对外名称“TRAE社区监控”（D-035）。
+- 设备端：`main.lua` 读取 `scroll_sec`（默认 3，1–60）、`tips_sec`（默认 10，1–120）、`max_items`（默认 0 不限，0–50）并越界夹取；`max_items > 0` 时截取列表前 N 条；`config.example.json`、`info.html` 同步更新；`luaparse`（Lua 5.3）语法检查通过（28,040 字符）；已上传设备 `main.lua`（28,793 字节）、`config.example.json`（198 字节）、`info.html`（29,592 字节），未覆盖设备 `config.json`。
+- 采集器后端：新增 `deploy.rs`（`include_bytes!` 嵌入 8 个应用文件、设备检测 `stat`、目录创建与上传、`config.json` 生成与覆盖判断、`guide.json` 偏好、启用局域网并生成 64 位十六进制 Token、延迟重启、HKCU Run 开机自启）；`Collector` 新增 `RequestMetrics`（论坛请求总数/失败数/最近失败时间）与 `private_refreshing` 单飞保护；`/api/v1/snapshot` 记录设备最近拉取时间与次数；`DashboardStatus`/`DeployStatus` 扩展；新增 7 个 Tauri 命令（`get_deploy_status`、`detect_device`、`prepare_push`、`push_device_app`、`enable_lan_mode`、`restart_collector`、`set_autostart`）。
+- 采集器前端：管理界面新增“设备部署引导”卡片（步骤 01–05、三项展示配置输入、`config.json` 冲突确认、拉取状态、开机自启开关）；新增请求统计与设备拉取指标；标题与文案统一为“TRAE社区监控”。
+- 打包配置：`tauri.conf.json` 的 `productName`/`mainBinaryName` 改为 `TRAE社区监控`、版本 `1.0.0`、`targets = ["nsis"]`、`installMode = "currentUser"`、`SimpChinese`、CSP 加固；`Cargo.toml`/`package.json` 版本同步 `1.0.0`；`Cargo.toml` 新增 `getrandom = "0.2"` 与 Windows 专属 `winreg = "0.56"`。
+- 验证：`cargo fmt`、`cargo clippy --all-targets -- -D warnings`、`cargo test`（55 项通过）、`pnpm --dir collector build` 通过；构建过程遇到 Tauri CLI 卡索引与离线失败（DEF-20261227-07），用临时 `~/.cargo/config.toml` 镜像完成构建（详见后续验证记录）。
+- 设备接口实测（E-020）：固件提供 `fs/upload`、`fs/mkdir`（幂等）、`fs/list`、`fs/stat`；无 `fs/read`、`reboot`、`restart` 等接口（均 404）。
+- 未执行 Git 写操作。
+
+### 2026-12-27（M3 构建、联调与重启修复验证）
+
+- 构建：临时 `~/.cargo/config.toml` 配置 rsproxy 镜像完成 release 构建（`TRAE社区监控.exe`，11,364,864 字节）；通过镜像下载 `nsis-3.11.zip` 与 `nsis_tauri_utils.dll`（SHA1 匹配）按 Tauri 期望结构补齐 `%LOCALAPPDATA%\tauri\NSIS\`（`Bin/makensis.exe`、`Plugins/x86-unicode/additional/nsis_tauri_utils.dll` 等），完成 NSIS 构建（`TRAE社区监控_1.0.0_x64-setup.exe`，4,185,952 字节）；构建完成后移除临时 Cargo 镜像配置。
+- 联调验证（本机 M3 exe + 真机）：主窗口标题“TRAE社区监控”，CSP 生效且页面渲染、Tauri 命令调用正常；设备部署引导显示“设备在线”，步骤 01 显示局域网已开启与本机地址；检测设备返回“设备可达，应用文件已是最新版本”；点击推送出现 `config.json` 冲突确认（162 B），选择覆盖后上传 9 个文件 850.7 KB，设备 8 个应用文件与 `config.json`（236 B）大小与本地一致；设备拉取记录更新为“设备已成功连接并拉取快照”；开机自启开关开启后写入 `HKCU\...\Run\TRAE社区监控`，关闭后删除；请求统计 `total=31/failed=0` 并在界面显示。
+- 重启缺陷修复：首次点击“重启采集器”未启动新实例（DEF-20261227-08）；排查确认 `cmd /C` 参数经 `Command::args` 转义后失效，改用 `CommandExt::raw_arg` 原样传参后复验通过（旧进程退出、约 2 秒后新实例启动、17890 恢复监听）。
+- 最终校验：`cargo fmt --all -- --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test`（55 项通过）、`pnpm --dir collector build` 通过；`main.lua` Lua 5.3 语法检查通过。
+- 待用户真机确认：重启设备应用加载新 `main.lua` 与 `config.json` 后，三项展示配置（可改为非默认值验证）与去空格应用名显示正常；干净 Windows 环境安装复验（V-012）。
+- 未执行 Git 写操作。
+
+### 2026-12-28（M3 真机确认与代码文档整理）
+
+- 用户真机确认 M3 生效：设备重启应用后应用名“TRAE社区监控”、三项展示配置与设备部署引导流程正常（V-013 已通过）。
+- 代码整理：精简 `DeployStatus` 中界面未使用的字段（`version`、`bind`、`snapshot_ready`、`personal_status`、`username`），同步前端 `DeployStatus` 类型（D-038）；设备端与其余逻辑不变。
+- 文档同步：M3 状态更新为已完成（用户真机确认）；V-013 标记已通过；更新 [项目计划](02-plan.md)、[系统设计](03-design.md)、[开发指南](04-development.md)、[可行性分析](01-feasibility.md)、[缺陷管理](06-defects.md) 与 README；文档链接与 JSON 示例校验通过。
+- 重新构建最终便携 exe（11,364,864 字节）与 NSIS 安装包（4,185,952 字节），产物复制到 `artifacts/`（`artifacts/` 被忽略）；最终校验 `cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test`（55 项通过）、`pnpm --dir collector build`、`luaparse`（Lua 5.3）与文档链接/JSON 校验均通过。用户已用 NSIS 安装包安装到 `%LOCALAPPDATA%\TRAE社区监控\` 并运行（单实例正常、设备在线）；如安装版需与最新源码字段完全一致，可重新运行最新安装包覆盖安装。
+- 未执行 Git 写操作，等待用户审阅并提交。
+
 ## 调研证据
 
 核对日期均为 2026-12-27。数值为当时样本，仅用于证明字段存在。
@@ -231,6 +271,7 @@
 | E-017 | Tauri 2.11 + WebView2 本地观察 | 同步命令创建窗口会挂起；登录窗口共用默认数据目录时页面空白；改为 async 命令 + 独立登录数据目录后正常加载 | 登录窗口实现约束 |
 | E-018 | `https://forum.trae.cn/leaderboard/1.json` 与 `?period=daily` | 2026-12-27 匿名请求均返回 200；响应含 `leaderboard`、`users[]`（`username`、`total_score`、`position`）与 `personal`；匿名时 `personal={}`；`period=daily` 返回当日榜单，`total_score` 为当日分数 | 个人点数/今日点数数据源 |
 | E-019 | discourse-gamification 插件前端脚本（`discourse-gamification_main...digested.js`） | 脚本读取 `model.personal.position`、`model.personal.user.id` 与 `model.personal.user.total_score`；`users[]` 每项含 `total_score`；当前用户通过 `users[].id === personal.user.id` 标记 | 确认登录态排行榜 `personal.user.total_score` 字段结构，用于点数归一化 |
+| E-020 | HoloCubic 固件 HTTP 接口实测（2026-12-27 真机） | 可用：`PUT /api/system/fs/upload?path=...`（返回 `ok` 与 entry 大小）、`POST /api/system/fs/mkdir?path=...`（目录已存在时幂等返回 ok）、`GET /api/system/fs/list?path=...`、`GET /api/system/fs/stat?path=...`（不存在返回 404 `{"ok":false,"error":"path not found"}`）；404：`/api/system/fs/read`、`/api/system/reboot`、`/api/system/restart`、`/api/system/info`、`/api/system/status`、`/api/system/device`、`/api/system/version`；`OPTIONS` 返回 405 | 引导安装只能检测文件存在/大小并写入，无法读取设备文件内容或调用重启接口；冲突处理改为“检测存在后询问用户”，重启设备与应用启动由用户手动完成 |
 
 ## 待验证事项
 
@@ -247,7 +288,11 @@
 | V-009 | 单屏布局细节：右下角状态标签、统计标签与数值间距、数字紧凑表示（k/m）、最新话题/活动逐条滚动 3 秒/条且刷新不重置索引、活动仅进行中、标题按真实字宽最多四行占满内容区且英文单词不拆、元信息完整、tips 10 秒/条、未登录保留左右结构、固定布局 | M2 | 已通过（2026-12-27 用户真机确认） | 用户确认设备端显示正常；多轮真机反馈已按 D-029~D-033 调整并修复 DEF-20261227-03/04/05/06；离线/Token/断网等人工回归项在 M3 发布前继续补验 |
 | V-010 | 托盘图标、关闭到托盘、托盘退出与单实例 | M1 | 已通过（2026-12-27） | 托盘图标显示、关闭到托盘后后台继续运行、单实例唤起已验证；用户反馈修复后正常 |
 | V-011 | 登录态 `/leaderboard/1.json` 返回当前用户点数（个人点数/今日点数），并与快照 `personal.points`/`personal.today_points` 对齐 | M2 | 已通过（2026-12-27 用户真机确认） | 本机登录态实测快照返回 `points`/`today_points` 且随刷新变化；用户已确认设备端点数展示正常 |
-| V-012 | M3 引导安装程序在干净 Windows + 真机完成“安装 → 连接设备 → 推送应用与配置 → 重启设备并启动应用 → 启动采集器”全流程及失败兜底 | M3 | 待验证 | 流程方向已确认（D-028）；细节见 Q-011 |
+| V-012 | M3 引导安装程序在干净 Windows + 真机完成“安装 → 连接设备 → 推送应用与配置 → 重启设备并启动应用 → 启动采集器”全流程及失败兜底 | M3 | 部分通过（待干净环境复验） | 本机与真机验证见 V-014；干净 Windows 环境安装复验待用户执行 |
+| V-013 | HoloCubic 三项展示配置 `scroll_sec`/`tips_sec`/`max_items` 生效（默认 3/10/0，越界夹取，`max_items>0` 截取） | M3 | 已通过（2026-12-28 用户真机确认） | 设备端已实现并推送（`config.json` 含三项配置，旧配置缺省兼容）；用户已确认真机重启应用后新应用名“TRAE社区监控”与三项配置生效 |
+| V-014 | 设备部署引导：启用局域网并生成 Token、重启采集器、检测设备、推送内嵌应用包、`config.json` 冲突询问、设备拉取记录 | M3 | 已通过（2026-12-27 本机联调 + 真机推送） | 本机实测：检测设备返回“设备可达，应用文件已是最新版本”；`config.json` 冲突提示 162 B 并询问覆盖；覆盖推送上传 9 个文件 850.7 KB，设备 8 个应用文件与 `config.json`（236 B）大小与本地一致；设备拉取记录显示“设备已成功连接并拉取快照”、部署状态“设备在线”。点击“重启采集器”旧进程退出后约 2 秒自动启动新实例（PID 变化、17890 恢复监听、日志出现新启动记录），DEF-20261227-08 已复验关闭 |
+| V-015 | NSIS 安装包构建与 CSP 加固后管理界面加载/invoke 正常 | M3 | 已通过（2026-12-27） | CSP 加固后主窗口正常渲染，UI 自动化可读取控件并成功调用 `detect_device`/`prepare_push`/`push_device_app`/`set_autostart` 等命令；NSIS 构建产出 `TRAE社区监控_1.0.0_x64-setup.exe`（4,185,952 字节），便携 exe `TRAE社区监控.exe`（11,364,864 字节）；干净 Windows 环境安装复验待用户执行（V-012） |
+| V-016 | 开机自启开关（HKCU Run）、请求统计、私信刷新单飞 | M3 | 部分通过 | 开机自启：开启后 `HKCU\...\Run` 出现值 `TRAE社区监控` = 当前 exe 路径，关闭后删除；请求统计：仪表盘 `requests.total=31/failed=0` 且界面显示“论坛请求 总数 / 失败”；私信单飞由原子标志实现，未人工触发并发，待后续回归 |
 
 ## 记录模板
 

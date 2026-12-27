@@ -56,7 +56,7 @@ pub fn ensure_login_window(app: &AppHandle, show: bool) -> Result<WebviewWindow,
 
     let url = Url::parse(FORUM_LOGIN_URL).map_err(|error| error.to_string())?;
     let window = WebviewWindowBuilder::new(app, "login", WebviewUrl::External(url))
-        .title("TRAE 社区登录")
+        .title("TRAE社区登录")
         .inner_size(1180.0, 840.0)
         .data_directory(login_dir)
         .visible(show)
@@ -287,6 +287,41 @@ pub async fn refresh_private_once(
     app: &AppHandle,
     collector: &Arc<Collector>,
 ) -> PrivateRefreshOutcome {
+    struct RefreshGuard<'a>(&'a std::sync::atomic::AtomicBool);
+    impl Drop for RefreshGuard<'_> {
+        fn drop(&mut self) {
+            self.0.store(false, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+    if collector
+        .private_refreshing
+        .compare_exchange(
+            false,
+            true,
+            std::sync::atomic::Ordering::SeqCst,
+            std::sync::atomic::Ordering::SeqCst,
+        )
+        .is_err()
+    {
+        let kind = {
+            let state = collector.read_state();
+            match state.personal.status {
+                PersonalStatus::Ok => PrivateRefreshKind::Ok,
+                PersonalStatus::Expired => PrivateRefreshKind::Expired,
+                PersonalStatus::Error => PrivateRefreshKind::Error,
+                PersonalStatus::Disabled => PrivateRefreshKind::Disabled,
+            }
+        };
+        return outcome(
+            collector,
+            kind,
+            "busy",
+            0,
+            "个人数据正在刷新，请稍候再试。".to_string(),
+        );
+    }
+    let _refresh_guard = RefreshGuard(&collector.private_refreshing);
+
     let (cookie_count, cookie_header) = match read_forum_cookies(app).await {
         Ok(value) => value,
         Err(message) => {
@@ -329,7 +364,7 @@ pub async fn refresh_private_once(
         return outcome(collector, kind, "cookies", cookie_count, message);
     }
 
-    let client = ForumPrivateClient::new(collector.client.clone());
+    let client = ForumPrivateClient::new(collector.client.clone(), Some(collector.metrics.clone()));
     let session = match client.fetch_session(&cookie_header).await {
         Ok(session) => session,
         Err(PrivateError::Unauthorized { status }) => {

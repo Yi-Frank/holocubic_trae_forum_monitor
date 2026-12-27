@@ -36,7 +36,7 @@ pub fn retry_after_or_backoff(retry_after: Option<u64>, failures: u32) -> Durati
 }
 
 pub async fn run_public_loop(collector: Arc<Collector>) {
-    let client = ForumPublicClient::new(collector.client.clone());
+    let client = ForumPublicClient::new(collector.client.clone(), Some(collector.metrics.clone()));
     let mut failures: HashMap<SourceKey, u32> = HashMap::new();
     let mut next_due: HashMap<SourceKey, Instant> = HashMap::new();
     let start = Instant::now();
@@ -268,7 +268,7 @@ async fn scan_activities(
 }
 
 pub async fn run_activity_loop(collector: Arc<Collector>) {
-    let client = ForumPublicClient::new(collector.client.clone());
+    let client = ForumPublicClient::new(collector.client.clone(), Some(collector.metrics.clone()));
     let mut failures: u32 = 0;
     let mut next_due = Instant::now();
 

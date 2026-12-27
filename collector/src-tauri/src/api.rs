@@ -56,6 +56,7 @@ async fn snapshot_handler(State(collector): State<Arc<Collector>>, headers: Head
             "no snapshot available yet",
         );
     };
+    collector.record_device_pull();
     let (bytes, report) = snapshot.to_json_budgeted();
     if report.truncated {
         tracing::warn!(
@@ -308,6 +309,27 @@ mod tests {
         assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
         let body: Value = serde_json::from_slice(&body_bytes(response).await).unwrap();
         assert_eq!(body["error"]["code"], "method_not_allowed");
+    }
+
+    #[tokio::test]
+    async fn snapshot_records_device_pull() {
+        let (collector, _dir) = test_collector("device-token");
+        {
+            let mut state = collector.write_state();
+            state.has_public = true;
+            state.generated_at = Some("2026-12-27T12:00:00Z".to_string());
+        }
+        let app = router(collector.clone());
+        let response = request(&app, "GET", "/api/v1/snapshot", Some("device-token")).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(collector.read_state().device_pull_count, 1);
+        assert!(collector.read_state().device_last_pull_at.is_some());
+
+        let response = request(&app, "GET", "/api/v1/health", Some("device-token")).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let response = request(&app, "GET", "/api/v1/snapshot", Some("wrong")).await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(collector.read_state().device_pull_count, 1);
     }
 
     #[tokio::test]
