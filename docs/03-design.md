@@ -169,20 +169,23 @@ scheduler 定时触发
 
 ### 登录窗口
 
-- 使用 Tauri 2 创建独立 `WebviewWindow`，加载 `https://forum.trae.cn/`。
-- 用户手动完成登录，包括可能的 SSO 跳转、验证码或短信验证；采集器不读取、不保存账号密码。
+- 使用 Tauri 2 创建独立 `WebviewWindow`，加载 `https://forum.trae.cn/login`。
+- 用户手动完成登录，包括可能的 SSO 跳转（如豆包/飞书账号）、验证码或短信验证；采集器不读取、不保存账号密码。
 - 登录窗口的远程页面不授予 Tauri IPC 权限；本地管理界面与登录窗口使用不同窗口标签和能力配置。
-- 登录完成后由用户点击“我已完成登录”，或由 Rust 侧轮询检测登录态。
+- 登录窗口使用独立 WebView2 数据目录（Windows 下为 `%LOCALAPPDATA%/{identifier}-login`），与本地管理界面隔离，避免多个 WebView2 环境共用同一用户数据目录；会话通过该目录持久化。
+- 窗口创建/显示命令必须是 `async` Tauri 命令，不能在同步命令或事件处理器中阻塞主线程创建窗口。
+- 登录完成后由用户点击“检查登录态”，或由 Rust 侧轮询检测登录态。
 
 ### Cookie 读取与复用
 
-1. 通过 Tauri `WebviewWindow::cookies()` 异步读取登录窗口 Cookie；仅保留域名匹配 `forum.trae.cn` 的条目。
-2. 将 Cookie 注入 `reqwest::cookie::Jar`，构造带会话的 HTTP 客户端；后续请求由 Rust 发出。
-3. 不把 Cookie 序列化到配置文件、SQLite、日志或 HoloCubic 设备。
-4. 启动时重新从系统 WebView 读取 Cookie；若系统 WebView 已持久化会话，则无需重复登录。
-5. 任何登录态请求返回 401/403 时，将状态置为 `expired`，停止个人数据采集、清空个人字段并提示重新登录；公开数据与活动统计不受影响。
-6. **个人数据只在内存中保存，不写入 SQLite 快照**。启动后、登录态尚未验证前，`personal.status` 为 `disabled` 且所有个人字段为 `null`。
-7. 会话失效、用户退出或重新登录前，清空内存中的个人字段，不向设备返回旧的个人数据；临时采集失败但会话仍有效时，可保留上次个人值并标记 `personal.status="error"`。
+1. 通过 Tauri `WebviewWindow::cookies_for_url("https://forum.trae.cn/")` 读取登录窗口 Cookie，调用放在 `spawn_blocking` 中，避免阻塞主线程或触发 WebView2 死锁；仅保留域名匹配 `trae.cn` / `forum.trae.cn` 的条目。
+2. 将 Cookie 在内存中组装为 `Cookie` 请求头（或注入 `reqwest` Cookie Jar），构造带会话的 HTTP 客户端；后续请求由 Rust 发出。
+3. 不把 Cookie 序列化到配置文件、SQLite、日志或 HoloCubic 设备；界面只显示 Cookie 数量，不显示名称或值。
+4. 若登录窗口未打开，检查登录态时按需创建同数据目录的隐藏登录窗口读取 Cookie；系统 WebView 已持久化会话时无需重复登录。
+5. 注意：登录页本身会写入匿名 Cookie，`cookie_count > 0` 不能证明已登录，必须以 `/session/current.json` 返回 `current_user` 为准。
+6. 任何登录态请求返回 401/403 时，将状态置为 `expired`，停止个人数据采集、清空个人字段并提示重新登录；公开数据与活动统计不受影响。
+7. **个人数据只在内存中保存，不写入 SQLite 快照**。启动后、登录态尚未验证前，`personal.status` 为 `disabled` 且所有个人字段为 `null`。
+8. 会话失效、用户退出或重新登录前，清空内存中的个人字段，不向设备返回旧的个人数据；临时采集失败但会话仍有效时，可保留上次个人值并标记 `personal.status="error"`。
 
 ### 个人提醒归一化
 
@@ -196,7 +199,8 @@ scheduler 定时触发
 ### 平台注意事项（M0 必须验证）
 
 - v1 只支持 Windows；macOS/Linux 后续兼容，目前没有测试平台，不在 v1 宣称支持。
-- Windows 上不要在同步 Tauri 命令或事件处理器中调用 `cookies()`，避免 WebView2 死锁；应使用异步 Tauri 命令，必要时直接使用 WebView2 CookieManager。
+- Windows 上不要在同步 Tauri 命令或事件处理器中调用 `cookies()` 或创建窗口，避免 WebView2 死锁；应使用异步 Tauri 命令，必要时直接使用 WebView2 CookieManager。
+- 2026-12-27 M0-A 观察：匿名请求 `/session/current.json` 返回 404、`/notifications.json` 返回 403；登录页会写入匿名 Cookie。登录判断必须结合会话接口结果。
 - 登录态字段（如 `/session/current.json` 的未读数、`/notifications.json` 的字段）以 M0 实测为准；未验证字段在快照中保持 `null` 或空数组。
 
 ### 认证状态机
@@ -521,6 +525,38 @@ holocubic-app/package/
 - **真机回归清单**：首次配置、正常刷新、单屏动态展示/轮播、服务端停止/恢复、Token 错误、配置缺失、HOME 退出与重开、断网 5 分钟后恢复、登录失效与个人提醒隐藏。
 - **静态检查**：`cargo fmt --check`、`cargo clippy -- -D warnings`、前端类型检查与构建。
 - **登录态验证**：M0 手动验证矩阵，记录到 [项目记录](05-records.md)；不把真实 Cookie 放入测试夹具。
+
+## 打包与托盘（M3）
+
+M0-A 原型目前通过 `pnpm tauri dev` 运行；`src-tauri/tauri.conf.json` 已包含 `bundle.active = true`、`targets = "all"` 与图标清单，尚未启用托盘能力。以下为 M3 需要落地的设计与验证项。
+
+### Windows 打包
+
+- **交付形态**：
+  - 可独立运行的 exe（`--no-bundle`），用于本地直接运行与排障。
+  - 安装包优先 NSIS；MSI 按需补充。`bundle.targets` 在 M3 明确为实际要发布的 target，避免无意义地同时构建全部格式。
+- **二进制命名**：当前 `productName` 为 `TRAE Community Monitor`，Cargo 二进制名为 `collector.exe`；M3 决定最终对外 exe 名称（必要时通过 `mainBinaryName` 或 Cargo 包名统一），避免与 HoloCubic 应用包混淆。
+- **图标**：安装包/exe/托盘统一使用 `src-tauri/icons/icon.ico`（或由同一源图生成的多尺寸图标）；HoloCubic 应用的 `main.png` 独立维护，不混用。
+- **WebView2**：Windows 11 通常自带 WebView2 Runtime；安装包按 Tauri 默认策略处理 WebView2 依赖，并在干净 Windows 环境验证缺少/已有 WebView2 两种情况。
+- **签名与提示**：v1 不默认配置代码签名；未签名 exe 可能触发 SmartScreen 提示，发布说明中如实告知，不宣称“已签名/免警告”。
+- **版本信息**：安装包、exe 属性、应用内“关于”与 `Cargo.toml` / `package.json` 版本保持一致。
+
+### 托盘图标与后台常驻
+
+- **启用方式**：在 `tauri` crate 启用 `tray-icon` feature，在应用 `setup` 中创建 `TrayIconBuilder`；图标使用应用图标资源，设置 tooltip（如“TRAE 社区监控”）。
+- **托盘菜单**：
+  - “显示主窗口”：显示并聚焦主窗口。
+  - “打开社区登录”：显示/创建登录窗口。
+  - “退出”：设置退出标志后调用 `app.exit(0)`，确保调度器、本地 HTTP 服务与 WebView 正常释放。
+- **关闭行为**：拦截主窗口 `CloseRequested`，默认隐藏到托盘而不是退出；只有托盘“退出”或显式退出路径才真正结束进程。
+- **单实例**：M3 引入单实例插件；重复启动时聚焦已有主窗口，不启动第二套采集器/HTTP 服务。
+- **登录窗口**：关闭登录窗口后仍可按需创建同数据目录的隐藏窗口读取 Cookie；真正退出应用时清理所有窗口。
+- **验证**：开发模式与安装后的 exe 都要验证托盘图标显示、菜单点击、关闭到托盘、托盘退出、Explorer 重启后图标恢复与高 DPI 显示。
+
+### 本地界面安全加固
+
+- M0-A 原型为便于调试将 `app.security.csp` 设为 `null`；M3 发布前为本地管理界面配置 CSP，仅允许本地资源与 Tauri IPC，不放开远程脚本。
+- 托盘菜单不展示账号、通知正文或 Token；登录窗口继续保持无 Tauri IPC 权限。
 
 ## 扩展点
 

@@ -25,6 +25,8 @@
 | D-014 | 2026-12-27 | 文档编写与修正为强制规则，贯穿所有任务，纳入任务完成定义 | 已采用（用户确认） | 规则写入 [docs/README.md](README.md#文档执行规则强制)，任务收尾必须检查文档同步 |
 | D-015 | 2026-12-27 | 活动统计口径与数据结构写入设计契约，个人数据仍只在内存保存 | 已采用 | 支撑设备端活动统计展示；会话失效时清空个人数据与提醒 |
 | D-016 | 2026-12-27 | 任务执行中助手仅允许只读 Git 查询；所有提交、变更、合并等 Git 写操作均由用户执行 | 已采用（用户确认） | 助手不得执行 `add`/`commit`/`merge`/`rebase`/`push` 等；任务收尾只报告变更文件、验证结果和建议提交信息 |
+| D-017 | 2026-12-27 | M0-A 登录窗口使用独立 WebView2 数据目录；窗口创建与 Cookie 读取均走异步路径 | 已采用 | 避免多个 WebView2 环境共用用户数据目录及同步命令阻塞主线程；登录窗口不授予 Tauri IPC 权限 |
+| D-018 | 2026-12-27 | 将 Windows exe/安装包与托盘图标纳入 M3；v1 优先便携 exe + NSIS 安装包，托盘使用 Tauri `tray-icon` | 已采用 | 关闭主窗口默认隐藏到托盘；菜单提供显示主窗口、打开社区登录、退出；真正退出时释放调度器/HTTP 服务/WebView |
 
 ## 工作日志
 
@@ -54,6 +56,25 @@
 - 已将规则写入 [docs/README.md](README.md)、[开发指南](04-development.md)、[README](../README.md) 与长期记忆，并新增决策 D-016。
 - 本次文档变更未执行任何 Git 写操作，等待用户自行审阅并提交。
 
+### 2026-12-27（M0-A 登录态验证原型）
+
+- 在 `collector/` 创建 Tauri 2 + Rust + Vite/TypeScript 原型；`@tauri-apps/api`、`@tauri-apps/cli` 固定为 `~2.11.x`，与 Rust `tauri` 2.11.x 对齐。
+- 实现独立登录窗口，加载 `https://forum.trae.cn/login`；登录窗口使用独立 WebView2 数据目录 `{identifier}-login`，不授予 Tauri IPC 权限。
+- 实现“检查登录态”：在 `spawn_blocking` 中通过 `cookies_for_url` 读取论坛 Cookie，由 Rust `reqwest` 携带 Cookie 请求 `/session/current.json` 与 `/notifications.json`，输出脱敏结果与字段名。
+- 修复原型问题：同步命令创建窗口导致打开挂起；登录窗口共用默认数据目录时页面空白。改为 `async` 窗口创建命令、独立登录数据目录后，登录页正常加载。
+- 自动检查通过：`pnpm build`、`cargo check`、`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test`（当前无单元测试）。
+- 本地观察：登录窗口正常显示豆包/飞书登录页；未登录时读取到 5 个匿名 Cookie，`/session/current.json` 返回 404、`/notifications.json` 未请求。
+- 待用户人工验证：完成登录后两个接口返回 200、个人/提醒字段结构、重启后会话保持、会话失效检测。
+- 当前所有变更均未执行 Git 写操作，等待用户审阅并提交。
+
+### 2026-12-27（M0-A 用户测试与代码/文档自检）
+
+- 用户人工测试 M0-A 登录态验证流程，反馈未发现问题。
+- 代码自检：简化前端验证结果渲染的重复逻辑；复核登录窗口异步创建、独立数据目录、Cookie 读取与脱敏展示路径。
+- 文档自检：修正开发指南中 Cargo 命令的工作目录问题（根目录无 `Cargo.toml`，改用 `--manifest-path`）；补充 Tauri 版本对齐、`.cargo/config.toml` 说明与当前阶段状态。
+- 用户提出后续打包 exe 与托盘图标事项；已写入 [项目计划](02-plan.md) M3、[系统设计](03-design.md) 打包与托盘章节、[开发指南](04-development.md) 打包命令与验证要求，并记录 D-018。
+- 当前所有变更均未执行 Git 写操作，等待用户提交。
+
 ## 调研证据
 
 核对日期均为 2026-12-27。数值为当时样本，仅用于证明字段存在。
@@ -75,13 +96,15 @@
 | E-013 | 活动看板 `assets/js/统计-stats.js`、`assets/js/app.js` | 统计口径：`all/live/upcoming/past/months`；月份键从 `start/month/date` 提取；状态缺失时先匹配结束类关键词再按日期比较；月度分布取最近最多 10 个有数据月份；置顶优先，支持热门/最新排序 | 采集端活动识别与统计方法参考 |
 | E-014 | `https://forum.trae.cn/c/29.json`、`/c/44.json`、`/c/4.json` | 200；返回分类主题列表；分类 29 共 52 个主题，含置顶帖及标题带“已结束/已开奖”等状态词的活动帖 | 活动候选发现与状态推断依据 |
 | E-015 | `https://forum.trae.cn/search.json?q=福利活动` | 200；返回 `posts/topics/users/categories/tags` 等 | 活动候选补充来源；需限频使用 |
+| E-016 | 本地 M0-A 原型（2026-12-27） | 登录页匿名写入 5 个 Cookie；匿名 `/session/current.json` 返回 404；登录窗口可正常加载豆包/飞书登录页 | 登录判断必须以会话接口为准；登录窗口路径可用 |
+| E-017 | Tauri 2.11 + WebView2 本地观察 | 同步命令创建窗口会挂起；登录窗口共用默认数据目录时页面空白；改为 async 命令 + 独立登录数据目录后正常加载 | 登录窗口实现约束 |
 
 ## 待验证事项
 
 | 编号 | 验证项 | 所属里程碑 | 状态 | 结论 |
 | --- | --- | --- | --- | --- |
-| V-001 | Tauri 2 登录窗口完成论坛登录并异步读取 Cookie | M0 | 待开始 | — |
-| V-002 | 携带 Cookie 调用 `/session/current.json` 与 `/notifications.json` 返回 200 | M0 | 待开始 | — |
+| V-001 | Tauri 2 登录窗口完成论坛登录并异步读取 Cookie | M0 | 已通过（用户人工测试） | 用户测试未发现问题；登录页加载与登录流程正常 |
+| V-002 | 携带 Cookie 调用 `/session/current.json` 与 `/notifications.json` 返回 200 | M0 | 已通过（用户人工测试） | 用户测试未发现问题；脱敏后的字段结构待补充到记录 |
 | V-003 | 重启后登录态保持，清理 Cookie 后可检测失效并清空个人数据 | M0 | 待开始 | — |
 | V-004 | HoloCubic 真机通过 `http.get` 拉取快照并渲染 320×240 页面 | M0 | 待开始 | — |
 | V-005 | 断网、服务停止、Token 错误、非法 JSON 时设备降级正确 | M0/M1 | 待开始 | — |

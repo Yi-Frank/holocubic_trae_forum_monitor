@@ -65,6 +65,7 @@ M3 可配置布局、稳定性与 Windows 首版发布
 | `GET /u/{username}/summary.json` | 200 | 用户公开摘要：获赞、发赞、发帖数、阅读数、访问天数等 |
 | `GET /c/{category_id}.json` | 200 | 分类主题列表；已实测 `29`（福利活动）、`44`（官方训练营）、`4`（官方公告） |
 | `GET /search.json?q=...` | 200 | 搜索结果，可用于活动候选发现；需控制频率并验证稳定性 |
+| `GET /session/current.json` | 404 | 匿名请求返回 404；登录后应返回 `current_user`，待 M0-A 人工登录验证 |
 | `GET /notifications.json` | 403 | 需要登录态，匿名请求被拒绝 |
 
 实测样本（仅用于说明字段存在，数值会变化）：`/about.json` 返回 `topics_count=101978`、`posts_count=838976`、`users_count=168723`、`active_users_last_day=1410`；`/c/29.json` 返回“福利活动”分类主题，包含置顶帖、标题中带“已结束/已开奖”等状态词的活动帖。

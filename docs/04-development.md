@@ -5,7 +5,9 @@
 
 ## 当前仓库状态
 
-仓库处于规划阶段，仅包含文档与 `.gitignore`，尚未创建 `collector` 和 `holocubic-app` 代码。本文中的构建命令是脚手架建立后的目标命令，执行前先确认对应目录与脚本已存在。
+- M0-A 登录态验证原型已创建在 `collector/`（Tauri 2 + Rust + Vite/TypeScript），运行说明见 [collector/README.md](../collector/README.md)。
+- `holocubic-app/` 尚未创建，将在 M0-B 设备拉取验证阶段建立。
+- 构建、测试与运行命令以当前已落地目录为准；未创建的脚本与目录在命令中标注为“脚手架后生效”。
 
 ## 文档强制规则
 
@@ -36,6 +38,12 @@
 - 可选：设备 DevTools，用于查看设备 IP、上传应用包和调试。
 
 v1 只支持 Windows；macOS/Linux 目前没有测试平台，不纳入 v1 构建与发布验证。
+
+版本与构建注意事项：
+
+- `collector/package.json` 将 `@tauri-apps/api` 与 `@tauri-apps/cli` 固定在 `~2.11.0`，与 Rust 侧 `tauri` 2.11.x 保持同一 minor；升级时需同时升级 NPM 包与 Rust crate，避免版本不匹配。
+- 仓库根目录 `.cargo/config.toml` 设置 `cache.auto-clean-frequency = "never"`。Cargo 1.97 默认会清理旧缓存，在本机曾导致首次构建长时间停留在 `Cleaning`；该配置只影响本仓库构建，不改变全局缓存策略。
+- `collector/src-tauri/target/` 首次编译约 399 个 crate，属于正常构建过程。
 
 环境检查：
 
@@ -136,26 +144,31 @@ activity_max_topics = 100
 - `display` 的具体字段名、默认值、轮播顺序与按键交互以布局评审结果为准；评审后同步更新本示例和 [系统设计](03-design.md)。
 - 未知 `display.mode` 回退到默认单屏布局并提示配置错误。
 
-## 常用命令（脚手架完成后）
+## 常用命令
 
-以下命令在仓库根目录的 pwsh 中执行：
+以下命令在仓库根目录的 pwsh 中执行（HoloCubic 应用与部署脚本尚未创建，相关命令落地后再生效）：
 
 ```pwsh
-# Rust 检查与测试
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+# 采集器 Rust 检查与测试（仓库根目录没有 Cargo.toml，使用 manifest-path）
+cargo fmt --manifest-path collector/src-tauri/Cargo.toml --all -- --check
+cargo clippy --manifest-path collector/src-tauri/Cargo.toml --all-targets -- -D warnings
+cargo test --manifest-path collector/src-tauri/Cargo.toml
 
 # 采集器前端与管理界面
 pnpm --dir collector install
 pnpm --dir collector dev
 pnpm --dir collector tauri dev
-pnpm --dir collector tauri build
+
+# 打包（M3 阶段完善）
+# 直接生成可运行 exe，不生成安装包
+pnpm --dir collector tauri build --debug --no-bundle
+# 生成 Windows 安装包（M3 确定最终 target 后使用）
+pnpm --dir collector tauri build --bundles nsis
 
 # 设备端部署（脚本落地后）
 ./scripts/deploy-holocubic.ps1 -DeviceIp 192.168.1.50 -Package ./holocubic-app/package
 
-# 本地接口冒烟测试
+# 本地接口冒烟测试（M1 本地 API 落地后）
 curl.exe -H "X-Device-Token: <token>" http://127.0.0.1:17890/api/v1/snapshot
 ```
 
@@ -164,6 +177,14 @@ curl.exe -H "X-Device-Token: <token>" http://127.0.0.1:17890/api/v1/snapshot
 - pwsh 脚本直接使用 `./scripts/xxx.ps1 -参数` 调用，不套旧版 `powershell -ExecutionPolicy Bypass -File`。
 - 若 Tauri 脚手架使用不同包管理器或目录名，以脚手架结果为准并同步更新本文。
 - 部署脚本必须支持只上传 `package/` 内文件，并默认跳过本机 `config.json`，避免覆盖设备配置；首次部署时可显式初始化配置。
+
+### 打包与托盘（M3 待实现）
+
+- 当前 M0-A 原型只保证 `pnpm --dir collector tauri dev` 可运行；`tauri.conf.json` 的 `bundle.targets` 仍为 `"all"`，尚未启用托盘。
+- 托盘图标需要给 `tauri` crate 启用 `tray-icon` feature，并在 Rust `setup` 中创建 `TrayIconBuilder`、菜单与关闭到托盘逻辑；不要只在前端或配置文件里“声明”托盘。
+- 打包后验证 exe 图标、安装包图标、托盘图标来自同一套 `src-tauri/icons/` 资源；HoloCubic 的 `main.png` 单独维护。
+- 托盘“退出”必须真正停止调度器、本地 HTTP 服务并释放 WebView；关闭主窗口默认只隐藏到托盘，行为见 [系统设计](03-design.md#打包与托盘m3)。
+- M0-A 的 `app.security.csp` 为 `null`，仅用于开发调试；M3 发布前按设计文档加固。
 
 ## 开发约定
 

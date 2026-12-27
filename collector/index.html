@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TRAE 社区监控 · M0 登录态验证</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+    <script type="module" src="/src/main.ts" defer></script>
+  </head>
+
+  <body>
+    <main class="app">
+      <header class="hero">
+        <div class="hero-copy">
+          <span class="eyebrow">HOLOCUBIC TRAE MONITOR · M0-A</span>
+          <h1>登录态验证原型</h1>
+          <p>
+            在系统 WebView 中登录 TRAE 社区，然后由 Rust 读取论坛 Cookie 并调用
+            <code>/session/current.json</code> 与 <code>/notifications.json</code>。
+            Cookie 内容不会显示在界面或日志中。
+          </p>
+        </div>
+        <div class="hero-mark" aria-hidden="true">
+          <span class="mark-ring"></span>
+          <span class="mark-core"></span>
+        </div>
+      </header>
+
+      <section class="grid">
+        <article class="card status-card">
+          <div class="card-head">
+            <h2>登录态</h2>
+            <span id="status-pill" class="pill idle">未检测</span>
+          </div>
+
+          <dl class="metrics">
+            <div>
+              <dt>用户名</dt>
+              <dd id="username">—</dd>
+            </div>
+            <div>
+              <dt>信任等级</dt>
+              <dd id="trust-level">—</dd>
+            </div>
+            <div>
+              <dt>未读通知</dt>
+              <dd id="unread-notifications">—</dd>
+            </div>
+            <div>
+              <dt>未读私信</dt>
+              <dd id="unread-private-messages">—</dd>
+            </div>
+            <div>
+              <dt>论坛 Cookie</dt>
+              <dd id="cookie-count">—</dd>
+            </div>
+            <div>
+              <dt>接口状态</dt>
+              <dd id="api-status">—</dd>
+            </div>
+          </dl>
+
+          <p id="summary" class="summary">点击“检查登录态”开始验证。</p>
+
+          <div class="actions">
+            <button id="open-login" class="btn primary" type="button">
+              打开社区登录窗口
+            </button>
+            <button id="check-session" class="btn" type="button">
+              检查登录态
+            </button>
+          </div>
+        </article>
+
+        <article class="card result-card">
+          <div class="card-head">
+            <h2>验证结果</h2>
+            <span class="hint">脱敏 JSON</span>
+          </div>
+          <pre id="result" class="result">尚未检测</pre>
+        </article>
+      </section>
+
+      <section class="card log-card">
+        <div class="card-head">
+          <h2>执行日志</h2>
+          <button id="clear-log" class="text-btn" type="button">清空</button>
+        </div>
+        <div id="log" class="log" role="log" aria-live="polite"></div>
+      </section>
+    </main>
+  </body>
+</html>

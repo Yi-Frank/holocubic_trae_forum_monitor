@@ -1,0 +1,3 @@
+[cache]
+# 避免 Cargo 在构建时自动清理旧缓存导致首次启动长时间卡在 Cleaning
+auto-clean-frequency = "never"
