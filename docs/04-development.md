@@ -15,6 +15,7 @@
 2. 需求、设计、接口、配置、测试策略变化时，同步更新文档，不允许代码与文档长期不一致。
 3. 每个任务结束前更新 [项目记录](05-records.md) 或 [缺陷管理](06-defects.md)，并执行文档收尾检查清单。
 4. 文档未同步的任务不视为完成，不进入下一里程碑。
+5. Git 写操作只由用户执行；任务中助手只做只读 Git 查询，结束只报告变更文件、验证结果和建议提交信息，详见 [Git 操作规则](README.md#git-操作规则强制)。
 
 ## 开发环境
 
@@ -169,6 +170,7 @@ curl.exe -H "X-Device-Token: <token>" http://127.0.0.1:17890/api/v1/snapshot
 ### 通用
 
 - 遵守 [文档执行规则](README.md#文档执行规则强制)，开工前读文档，完成前更新文档与记录。
+- 遵守 [Git 操作规则](README.md#git-操作规则强制)：任务执行中只查看 Git 状态与历史，不执行 `add`、`commit`、`merge`、`rebase`、`push` 等任何写操作；所有 Git 写操作由用户执行。
 - 不访问、不解析、不缓存第三方活动看板的数据或脚本；活动数据只来自论坛公开接口。
 - 个人数据（含提醒）只在内存中保存，不写入 SQLite、日志或设备。
 
@@ -201,12 +203,14 @@ curl.exe -H "X-Device-Token: <token>" http://127.0.0.1:17890/api/v1/snapshot
 - 标题与提醒文本在渲染前截断，避免超出 320×240 单屏布局。
 - 不在设备端保存论坛账号、密码或 Cookie。
 
-### 文档与提交
+### 文档与 Git
 
-- 提交信息使用 Conventional Commits，例如 `docs: add feasibility analysis`、`feat(collector): add snapshot endpoint`、`fix(holocubic): handle stale snapshot`。
-- 分支建议：`feat/...`、`fix/...`、`docs/...`；直接提交到 `main` 前确保检查通过。
+- 提交信息建议使用 Conventional Commits，例如 `docs: add feasibility analysis`、`feat(collector): add snapshot endpoint`、`fix(holocubic): handle stale snapshot`。
+- 分支建议：`feat/...`、`fix/...`、`docs/...`；用户提交前确保检查通过。
+- 任务执行中助手仅允许只读 Git 查询，不得执行 `git add`、`git commit`、`git merge`、`git rebase`、`git push` 等写操作；所有提交、变更、合并由用户执行。
+- 任务结束时由助手列出变更文件、验证结果和建议提交信息，等待用户审阅并提交。
 - 影响范围、接口、活动规则或部署方式的变更，同时更新 [项目计划](02-plan.md)、[系统设计](03-design.md)、本文和 [项目记录](05-records.md)。
-- 缺陷登记到 [缺陷管理](06-defects.md)，修复提交关联缺陷编号。
+- 缺陷登记到 [缺陷管理](06-defects.md)，修复说明或建议提交信息关联缺陷编号。
 
 ## 调试方法
 
@@ -238,7 +242,7 @@ curl.exe -i -H "X-Device-Token: <token>" http://127.0.0.1:17890/api/v1/snapshot
 
 ## 测试要求
 
-提交前至少执行：
+任务完成前至少执行：
 
 ```pwsh
 cargo fmt --all -- --check
