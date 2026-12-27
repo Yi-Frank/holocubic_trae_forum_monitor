@@ -1,46 +1,49 @@
 # 系统设计
 
-> 状态：草案（待评审）  
+> 状态：已确认（首版范围）；HoloCubic 布局与活动规则细节待评审  
 > 更新日期：2026-12-27
 
 ## 设计目标与原则
 
-1. **本地优先**：采集、登录态和数据缓存都在用户本机完成，不引入云端中转。
+1. **本地优先**：采集、登录态、活动统计和数据缓存都在用户本机完成，不引入云端中转。
 2. **只读**：采集器只读取社区数据，不执行发帖、回复、点赞等写操作。
-3. **设备轻量**：HoloCubic 只负责拉取一个小型快照并渲染，不解析论坛原始响应。
-4. **优雅降级**：任一数据源失败时保留最后一次成功快照，并明确标记过期；登录失效不影响公开数据。
+3. **设备轻量**：HoloCubic 只负责拉取一个小型快照并按配置展示，不解析论坛原始响应。
+4. **优雅降级**：公开数据失败时保留最后一次成功快照并标记过期；登录失效时清空个人数据，但不影响公开数据和活动统计。
 5. **最小权限**：登录窗口只用于登录，不向远程页面暴露 Tauri 特权接口；局域网接口默认关闭并需要 Token。
 6. **契约稳定**：设备端依赖带版本号的快照契约，字段变更遵循兼容规则。
+7. **展示可配置**：HoloCubic 的布局由配置驱动；首版只实现一种单屏动态布局，为后续布局扩展留出边界。
+8. **统计透明**：活动识别与统计规则可解释、可配置、可测试，不读取第三方活动看板数据。
 
 ## 系统架构
 
 ```text
-+--------------------------- 用户本机 ---------------------------+
-|                                                                |
-|  +---------------------- collector (Tauri 2) ----------------+  |
-|  |                                                           |  |
-|  |  管理界面 (Vite + TS)      登录窗口 (系统 WebView)          |  |
-|  |  - 状态/配置/登录入口       - forum.trae.cn 登录与 SSO      |  |
-|  |           |                        |                      |  |
-|  |           v                        v                      |  |
-|  |  +---------------- Rust Core ---------------------------+  |  |
-|  |  | config | scheduler | auth/session | sources | store |  |  |
-|  |  | normalize | health | local HTTP API (axum)           |  |  |
-|  |  +------------------------------------------------------+  |  |
-|  +-------------------------------+---------------------------+  |
-|                                  |                              |
-|                       SQLite 快照 / 配置                       |
-+----------------------------------|-----------------------------+
-                                   | 局域网 HTTP（只读 + Token）
++--------------------------- 用户本机（Windows） ---------------------------+
+|                                                                          |
+|  +-------------------------- collector (Tauri 2) ---------------------+  |
+|  |                                                                   |  |
+|  |  管理界面 (Vite + TS)          登录窗口 (系统 WebView)              |  |
+|  |  - 状态/配置/登录入口           - forum.trae.cn 登录与 SSO          |  |
+|  |           |                            |                          |  |
+|  |           v                            v                          |  |
+|  |  +---------------------- Rust Core -----------------------------+  |  |
+|  |  | config | scheduler | auth/session | forum_public/private    |  |  |
+|  |  | activities (候选/分类/统计) | normalize | store | health     |  |  |
+|  |  | local HTTP API (axum)                                        |  |  |
+|  |  +--------------------------------------------------------------+  |  |
+|  +-------------------------------+-----------------------------------+  |
+|                                  |                                      |
+|                   SQLite 公开快照 / 配置；个人数据仅内存                |
++----------------------------------|---------------------------------------+
+                                   | 局域网 HTTP（只读 + 设备 Token）
                                    v
-+------------------------- HoloCubic 设备 -----------------------+
-|  trae_monitor (Lua + LVGL, 320x240)                            |
-|  config.json -> HTTP client -> state cache -> 总览/活动/个人页   |
-+----------------------------------------------------------------+
++---------------------------- HoloCubic 设备 -----------------------------+
+|  trae_monitor (Lua + LVGL, 320x240)                                     |
+|  config.json -> HTTP client -> state cache -> 可配置布局                 |
+|  首版 single_screen_cycle：单屏动态展示总览 / 活动 / 个人提醒             |
++-------------------------------------------------------------------------+
 
-外部数据源：
-- https://forum.trae.cn/*.json          （公开接口 + 登录态接口）
-- https://traedemo.lfzy.top/activity-board/assets/js/data.js（可选）
+唯一业务数据源：
+- https://forum.trae.cn/*.json（公开接口 + 登录态接口）
 ```
 
 ## 组件职责
@@ -49,12 +52,12 @@
 
 | 部分 | 职责 |
 | --- | --- |
-| 管理界面 | 展示采集器状态、各数据源健康状态、上次成功时间；配置监听地址/端口、设备 Token、刷新间隔；提供“登录社区”“重新登录”“立即刷新”入口 |
+| 管理界面 | 展示采集器状态、各数据源健康状态、上次成功时间；配置监听地址/端口、设备 Token、刷新间隔、活动规则；提供“登录社区”“重新登录”“立即刷新”入口 |
 | 登录窗口 | 加载 `https://forum.trae.cn/`，由用户手动完成登录/SSO/验证码；不注入账号密码 |
 | 托盘与生命周期 | 关闭窗口后后台运行、单实例、退出时停止调度器与 HTTP 服务（M3） |
 | 权限边界 | 管理界面可调用 Tauri 命令；远程登录窗口不授予 Tauri IPC 权限，仅由 Rust 侧读取其 Cookie |
 
-管理界面建议使用 Vite + TypeScript 的轻量实现，不引入重型前端框架。
+管理界面建议使用 Vite + TypeScript 的轻量实现，不引入重型前端框架。v1 只支持 Windows。
 
 ### 2. 采集器核心（Rust）
 
@@ -62,13 +65,13 @@
 
 | 模块 | 职责 | 输入/输出 |
 | --- | --- | --- |
-| `config` | 读取并校验运行时配置 | 配置目录中的 `config.toml` |
+| `config` | 读取并校验运行时配置，包括活动规则与设备访问配置 | 配置目录中的 `config.toml` |
 | `auth` | 管理登录状态，读取 WebView Cookie，生成 HTTP 客户端会话 | 登录窗口 → `AuthState` + 带 Cookie 的客户端 |
-| `sources::forum_public` | 拉取并解析论坛公开接口 | HTTP JSON → 领域结构 |
-| `sources::forum_private` | 拉取登录态接口 | 带会话的 HTTP JSON → 领域结构 |
-| `sources::activity_board` | 拉取并解析活动看板静态快照 | JS 文本 → 活动结构 |
+| `sources::forum_public` | 拉取并解析论坛公开接口与活动候选接口 | HTTP JSON → 领域结构 |
+| `sources::forum_private` | 拉取登录态接口（会话、通知、个人摘要） | 带会话的 HTTP JSON → 领域结构 |
+| `activities` | 活动候选去重、规则分类、状态推断、月份归属、统计计算 | 论坛话题/分类 → `ActivityStats` |
 | `normalize` | 合并来源、截断文本、生成快照 | 领域结构 → `Snapshot` |
-| `store` | SQLite 读写、快照保留策略、启动恢复 | `Snapshot` ↔ SQLite |
+| `store` | SQLite 公开快照读写、保留策略、启动恢复 | 公开 `Snapshot` ↔ SQLite |
 | `scheduler` | 定时任务、单飞、退避、健康状态 | 触发采集并更新缓存 |
 | `api` | 本地只读 HTTP API、Token 校验、错误响应 | `Snapshot` → JSON 响应 |
 | `health` | 汇总来源状态与错误信息 | 内存状态 + SQLite 状态 |
@@ -78,27 +81,28 @@
 | 模块（Lua 文件，按实现拆分） | 职责 |
 | --- | --- |
 | 入口与生命周期 | 加载配置、初始化界面、注册按键与定时器、退出清理 |
-| 配置 | 读取 `/sd/apps/trae_monitor/config.json`，校验并给出默认值 |
+| 配置 | 读取 `/sd/apps/trae_monitor/config.json`，校验并给出默认值，包括展示配置 |
 | API 客户端 | 携带 Token 请求快照，处理超时、非法 JSON、HTTP 错误 |
-| 状态缓存 | 保存最近一次成功快照、上次成功时间、当前页与滚动位置 |
-| 页面渲染 | 总览页、活动页、个人页；统一状态栏与错误/空状态 |
-| 输入处理 | LEFT/RIGHT 切页，UP/DOWN 滚动，HOME 退出 |
+| 状态缓存 | 保存最近一次成功快照、上次成功时间、当前展示区块与滚动位置 |
+| 布局与渲染 | 按配置选择布局；首版 `single_screen_cycle` 在单屏内动态展示总览/活动/个人提醒 |
+| 输入处理 | HOME 退出；其余按键随布局评审确定 |
 
 ## 数据流
 
-### 公开数据（M1）
+### 公开数据与活动统计（M1）
 
 ```text
 scheduler 定时触发
   -> forum_public 请求 /about.json、/latest.json、/top.json、/categories.json
-  -> activity_board 请求 data.js（可选）
-  -> normalize 合并、截断、生成 Snapshot
+  -> forum_public 请求活动候选分类 /c/{id}.json、置顶话题、受控关键词搜索
+  -> activities 去重、规则分类、状态推断、月份归属、汇总统计
+  -> normalize 合并、截断、生成公开 Snapshot（含 activities）
   -> store 写入 SQLite，并更新内存中的最新快照
   -> HoloCubic 定时 GET /api/v1/snapshot
-  -> Lua 解析并渲染；失败时保留旧快照并显示过期状态
+  -> Lua 解析并按配置渲染；失败时保留旧快照并显示过期状态
 ```
 
-### 登录态数据（M2）
+### 登录态个人数据与提醒（M2，v1 必须）
 
 ```text
 用户点击“登录社区”
@@ -106,36 +110,59 @@ scheduler 定时触发
   -> 用户手动完成登录
   -> Rust 异步读取该窗口的 forum.trae.cn Cookie
   -> 用 Cookie 构造 reqwest 会话
-  -> 请求 /session/current.json 验证登录态
-  -> 成功后按较低频率拉取个人数据，合并进 Snapshot.personal
-  -> 401/403 时标记 auth=expired，停止个人数据采集，公开数据继续
+  -> 请求 /session/current.json 验证登录态并读取当前用户/未读计数
+  -> 请求 /notifications.json 读取最近通知，归一化为 personal.alerts
+  -> 合并进内存中的 Snapshot.personal（不写入 SQLite）
+  -> 401/403 时清空个人字段，标记 personal.status="expired"，公开数据与活动继续
 ```
 
-### 活动数据
+## 活动识别与统计
 
-- 活动看板快照是静态 JS 文本，采集器只解析 `DEFAULT_ACTIVITIES` 数组，不执行页面脚本。
-- 解析失败或站点不可用时，保留上一次成功的活动数据，并在 `health.sources.activity_board` 标记错误。
-- 活动状态以快照字段 `status` 为主，结合 `start` / `end` 日期做展示分组；分组规则写入解析器测试。
+### 参考口径（仅学习方法，不读取数据）
+
+第三方活动看板的公开脚本体现了以下统计口径，采集端参考这些方法并独立实现：
+
+- 活动状态：优先使用记录中的 `status`（`live` / `upcoming` / `past`）；缺失时先匹配标题/描述中的结束类关键词（如“已结束”“已开奖”“已发奖”“已截止”“活动结束”“活动回顾”“获奖公示”“已完结”），再按 `start` / `end` 日期与当前时间比较。
+- 月份归属：从 `start` / `month` / `date` 中提取 `YYYY-MM`。
+- 汇总统计：总数、进行中、即将开始、往期、覆盖月份数。
+- 月度分布：按 `YYYY-MM` 统计活动数量，用于“活动脉搏”，展示最近最多 10 个有活动的月份。
+- 排序与过滤：置顶优先；热门按浏览量，最新按时间；支持状态、年份、月份、关键词过滤。
+
+### 采集端规则
+
+- **候选来源**：论坛活动相关分类（默认 `29` 福利活动、`44` 官方训练营、`4` 官方公告）、`/latest.json` 与 `/top.json` 中的置顶话题、受控关键词搜索（如“活动”“大赛”“挑战赛”“创作赛”“训练营”“有奖”“福利”“征集”“嘉年华”）。分类和关键词可配置。
+- **去重**：以论坛 `topic_id` 为唯一键；同一话题从多个来源发现时合并来源标记，只保留一条。
+- **分类**：
+  - 强信号：来自活动相关分类，或官方置顶活动帖。
+  - 弱信号：标题/标签命中活动关键词，且满足“官方发布/置顶/高互动”之一。
+  - 只纳入满足强信号或弱信号的候选；规则表和阈值在 M1 设计评审后固化，并保留本地覆盖清单用于纠偏。
+- **状态推断**：先匹配结束类关键词 → `past`；再按解析出的 `start` / `end` 与当前时间比较；缺少日期且无结束关键词时默认 `live`，并在测试样本中记录边界情况。
+- **日期提取**：优先解析标题/首帖中的日期区间；解析失败时以话题 `created_at` 日期作为 `start`，`end` 为 `null`。日期解析规则必须可测试。
+- **月份归属**：优先使用 `start` 的 `YYYY-MM`；缺失时使用 `created_at` 的月份。
+- **统计输出**：`stats.total/live/upcoming/past/months`；`monthly` 为最近最多 10 个有活动的月份（升序）；列表置顶优先，其余按时间或浏览量排序。
+- **不访问第三方看板**：采集器代码与配置中不得出现 `traedemo.lfzy.top` 的请求；测试样本使用论坛字段构造，不复制第三方数据文件。
 
 ## 数据源与采集策略
 
 | 来源 | 接口/文件 | 认证 | 建议周期 | 用途 |
 | --- | --- | --- | --- | --- |
 | 论坛统计 | `GET /about.json` | 无 | 300 秒 | 社区规模与活跃度 |
-| 最新话题 | `GET /latest.json` | 无 | 60 秒 | 最新话题列表 |
-| 热门话题 | `GET /top.json` | 无 | 300 秒 | 热门话题列表 |
+| 最新话题 | `GET /latest.json` | 无 | 60 秒 | 最新话题列表、置顶候选 |
+| 热门话题 | `GET /top.json` | 无 | 300 秒 | 热门话题列表、置顶候选 |
 | 分类 | `GET /categories.json` | 无 | 3600 秒 | 分类 ID → 名称映射 |
+| 分类话题 | `GET /c/{category_id}.json` | 无 | 1800 秒 | 活动候选发现（默认 29/44/4） |
+| 关键词搜索 | `GET /search.json?q=...` | 无 | 1800 秒 | 活动候选补充；控制频率，M1 验证稳定性 |
 | 用户公开摘要 | `GET /u/{username}/summary.json` | 无 | 900 秒 | 个人公开统计（M2） |
-| 当前会话 | `GET /session/current.json` | 会话 Cookie | 60 秒 | 登录状态、未读计数（M2，需验证） |
-| 通知 | `GET /notifications.json` | 会话 Cookie | 60 秒 | 通知列表/未读数（M2，需验证） |
-| 活动快照 | `GET /activity-board/assets/js/data.js` | 无 | 1800 秒 | 活动信息（可选） |
+| 当前会话 | `GET /session/current.json` | 会话 Cookie | 60 秒 | 登录状态、当前用户、未读计数（M0 验证） |
+| 通知 | `GET /notifications.json` | 会话 Cookie | 60 秒 | 最近提醒与未读数（M0 验证） |
 
 采集规则：
 
 - 所有请求使用明确的项目 User-Agent，例如 `HoloCubicTraeMonitor/<version> (+local collector)`。
 - 每个来源同一时刻最多一个在途请求（单飞）；失败后指数退避，初始 30 秒，上限 15 分钟。
 - 收到 429 时优先遵守 `Retry-After`，不做并发重试。
-- 解析器对缺失字段容错：单个话题/活动解析失败时跳过该条并计数，不使整个快照失败。
+- 关键词搜索和分类扫描单独限频，每轮限制请求数，避免对论坛造成压力。
+- 解析器对缺失字段容错：单个话题/活动/提醒解析失败时跳过该条并计数，不使整个快照失败。
 - 时间统一转换为 UTC ISO 8601 字符串；日期统一为 `YYYY-MM-DD`。
 
 ## 登录态设计
@@ -153,15 +180,24 @@ scheduler 定时触发
 2. 将 Cookie 注入 `reqwest::cookie::Jar`，构造带会话的 HTTP 客户端；后续请求由 Rust 发出。
 3. 不把 Cookie 序列化到配置文件、SQLite、日志或 HoloCubic 设备。
 4. 启动时重新从系统 WebView 读取 Cookie；若系统 WebView 已持久化会话，则无需重复登录。
-5. 任何登录态请求返回 401/403 时，将状态置为 `expired`，停止个人数据采集并提示重新登录；公开数据不受影响。
+5. 任何登录态请求返回 401/403 时，将状态置为 `expired`，停止个人数据采集、清空个人字段并提示重新登录；公开数据与活动统计不受影响。
 6. **个人数据只在内存中保存，不写入 SQLite 快照**。启动后、登录态尚未验证前，`personal.status` 为 `disabled` 且所有个人字段为 `null`。
 7. 会话失效、用户退出或重新登录前，清空内存中的个人字段，不向设备返回旧的个人数据；临时采集失败但会话仍有效时，可保留上次个人值并标记 `personal.status="error"`。
 
+### 个人提醒归一化
+
+- 来源：`/notifications.json`；未读数可结合 `/session/current.json` 交叉校验，以 M0 实测为准。
+- 输出 `personal.alerts`，最多 5 条；未读优先，其次按时间倒序。
+- 每条字段：`id`、`type`、`title`、`topic_id`、`created_at`、`read`、`url`。
+- `title` 取通知关联的话题标题或归一化后的提醒描述，最多 60 字符；不返回通知正文、私信内容或用户隐私字段。
+- `type` 使用论坛通知类型语义（如 `replied`、`mentioned`、`liked`、`private_message` 等）；M0 验证实际取值后固化枚举或字符串兼容策略。
+- 当 `personal.status` 为 `disabled` 或 `expired` 时，`alerts` 必须为空数组，个人字段必须为 `null`。
+
 ### 平台注意事项（M0 必须验证）
 
+- v1 只支持 Windows；macOS/Linux 后续兼容，目前没有测试平台，不在 v1 宣称支持。
 - Windows 上不要在同步 Tauri 命令或事件处理器中调用 `cookies()`，避免 WebView2 死锁；应使用异步 Tauri 命令，必要时直接使用 WebView2 CookieManager。
-- macOS WKWebView 与 Linux WebKitGTK 的 Cookie 可见性可能不同；若首发只做 Windows，代码保留平台适配层，但不在未验证平台宣称支持。
-- 登录态字段（如 `/session/current.json` 的未读数）以 M0 实测为准；未验证字段在快照中保持 `null`。
+- 登录态字段（如 `/session/current.json` 的未读数、`/notifications.json` 的字段）以 M0 实测为准；未验证字段在快照中保持 `null` 或空数组。
 
 ### 认证状态机
 
@@ -213,7 +249,7 @@ anonymous --打开登录窗口--> authenticating --验证成功--> authenticated
 
 ### 快照 JSON 示例
 
-以下数值为 2026-12-27 核对时的示例，仅用于说明结构；实际响应为动态数据。
+以下数值为 2026-12-27 核对时的示例，仅用于说明结构；实际响应为动态数据，`alerts` 条目为示意。
 
 ```json
 {
@@ -255,42 +291,66 @@ anonymous --打开登录窗口--> authenticating --验证成功--> authenticated
     ]
   },
   "activities": {
+    "stats": {
+      "total": 100,
+      "live": 11,
+      "upcoming": 0,
+      "past": 89,
+      "months": 15
+    },
+    "monthly": [
+      {
+        "month": "2026-12",
+        "count": 10
+      }
+    ],
     "live": [
       {
-        "id": "trae-605402",
-        "title": "TRAE × 抖音小游戏创作活动启动",
+        "topic_id": 616776,
+        "title": "TRAE 2026 年终回顾「在一起又一年」社区嘉年华",
         "tag": "福利活动",
         "status": "live",
-        "start": "2026-11-24",
-        "end": "2026-12-20",
-        "views": 10715,
-        "posts": 252,
-        "url": "https://forum.trae.cn/t/topic/605402"
+        "start": "2026-12-23",
+        "end": null,
+        "views": 1505,
+        "posts": 263,
+        "pinned": true,
+        "url": "https://forum.trae.cn/t/topic/616776"
       }
     ],
     "upcoming": [],
     "recent_past": []
   },
   "personal": {
-    "status": "disabled",
-    "username": null,
-    "trust_level": null,
-    "unread_notifications": null,
-    "unread_private_messages": null,
-    "likes_received": null,
-    "likes_given": null,
-    "post_count": null,
-    "topic_count": null,
-    "days_visited": null,
-    "checked_at": null
+    "status": "ok",
+    "username": "TRAE-小阳",
+    "trust_level": 4,
+    "unread_notifications": 2,
+    "unread_private_messages": 1,
+    "likes_received": 7269,
+    "likes_given": 267,
+    "post_count": 1612,
+    "topic_count": 188,
+    "days_visited": 286,
+    "checked_at": "2026-12-27T12:00:00Z",
+    "alerts": [
+      {
+        "id": 9000001,
+        "type": "replied",
+        "title": "有人回复了你的话题",
+        "topic_id": 616776,
+        "created_at": "2026-12-27T11:30:00Z",
+        "read": false,
+        "url": "https://forum.trae.cn/t/topic/616776"
+      }
+    ]
   },
   "health": {
     "stale": false,
     "last_success_at": "2026-12-27T12:00:00Z",
     "sources": {
       "forum_public": "ok",
-      "forum_private": "disabled",
-      "activity_board": "ok"
+      "forum_private": "ok"
     },
     "errors": []
   }
@@ -301,13 +361,15 @@ anonymous --打开登录窗口--> authenticating --验证成功--> authenticated
 
 - `schema_version`：整数；当前为 `1`。设备端遇到不支持的版本时显示“需要更新采集器/应用”，不尝试猜测字段。
 - 时间字段：UTC ISO 8601；日期字段：`YYYY-MM-DD`；无法取得时用 `null`，不用空字符串伪装数据。
-- 文本截断：话题/活动标题最多 60 个字符，超出截断并追加 `…`；不返回 HTML、摘要正文或用户头像。
-- 列表上限：`latest_topics`、`hot_topics` 各最多 8 条；`activities.live`、`upcoming`、`recent_past` 各最多 5 条。
+- 文本截断：话题/活动/提醒标题最多 60 个字符，超出截断并追加 `…`；不返回 HTML、摘要正文、通知正文、私信内容或用户头像。
+- 列表上限：`latest_topics`、`hot_topics` 各最多 8 条；`activities.live`、`upcoming`、`recent_past` 各最多 5 条；`activities.monthly` 最多 10 条；`personal.alerts` 最多 5 条。
+- 活动统计：`stats.total = live + upcoming + past`（同一活动只属于一个状态）；`stats.months` 为有活动的不同月份数；`monthly` 按月份升序，只包含有活动的月份。
+- 活动排序：置顶优先；`live` 按结束日期升序（`end=null` 排后）再按浏览降序；`upcoming` 按开始日期升序；`recent_past` 按结束日期降序。
 - 负载预算：目标 ≤ 12 KB，硬上限 16 KB（UTF-8 编码后的响应体）；超限时在归一化阶段截断并记录警告。
 - 兼容变更：允许新增可选字段、枚举新增值；删除字段、修改类型或语义必须提升 `schema_version`。
-- 数据缺失：`stats` 或列表在来源失败时保留旧值；若从未成功过，则对应字段为 `null` 或空数组，`health.stale=true`。
-- `health.sources` 取值：`ok`、`degraded`、`error`、`disabled`；`errors` 最多 3 条，必须脱敏，不包含 Cookie、Token 或完整 URL 查询串。
-- `personal.status` 取值：`disabled`（未登录或未启用）、`ok`、`expired`（曾登录但会话失效）、`error`（临时采集失败）。设备端按该字段决定个人页展示，不依赖 `null` 推断登录状态；`disabled`/`expired` 时个人字段必须为 `null`。
+- 数据缺失：公开统计或列表在来源失败时保留旧值；若从未成功过，则对应字段为 `null` 或空数组，`health.stale=true`。
+- `health.sources` 取值：`ok`、`degraded`、`error`、`disabled`；当前来源为 `forum_public`、`forum_private`；`errors` 最多 3 条，必须脱敏，不包含 Cookie、Token 或完整 URL 查询串。
+- `personal.status` 取值：`disabled`（未登录或未启用）、`ok`、`expired`（曾登录但会话失效）、`error`（临时采集失败）。设备端按该字段决定个人展示，不依赖 `null` 推断登录状态；`disabled`/`expired` 时个人字段必须为 `null`，`alerts` 必须为空数组。
 
 ## 存储设计
 
@@ -337,11 +399,11 @@ CREATE TABLE IF NOT EXISTS source_state (
 );
 ```
 
-- 每次成功生成**公开部分**快照后写入 `snapshots`，同时更新内存中的最新快照；`personal` 部分不写入 SQLite。
+- 每次成功生成**公开部分**快照（含 `community`、`activities`、公开 `health`）后写入 `snapshots`，同时更新内存中的最新快照；`personal` 部分不写入 SQLite。
 - 启动时从 `snapshots` 读取最新一条恢复公开数据，并将 `personal.status` 置为 `disabled`；没有记录时 API 返回 503。
 - 保留策略：保留最近 7 天且最多 500 条；启动和定时清理旧记录。
 - `source_state` 用于重启后恢复健康状态；`last_error` 必须脱敏并限制长度。
-- 趋势历史（M3）再新增 `metric_samples` 表，不在 MVP 预先实现。
+- 趋势历史（M3 之后按需）再新增 `metric_samples` 表，不在 MVP 预先实现。
 
 ## HoloCubic 应用设计
 
@@ -352,7 +414,7 @@ holocubic-app/package/
 ├── app.info              # 应用元数据与多语言名称
 ├── main.lua              # 入口与生命周期
 ├── main.png              # 图标
-├── info.html             # 介绍页：配置、按键、退出说明、来源说明
+├── info.html             # 介绍页：配置、按键、退出说明、数据来源说明
 ├── config.example.json   # 配置示例（不直接作为设备配置）
 └── ...                   # 按需拆分的 Lua 模块与资源
 ```
@@ -361,37 +423,38 @@ holocubic-app/package/
 
 ### 设备配置
 
-`/sd/apps/trae_monitor/config.json`：
+`/sd/apps/trae_monitor/config.json` 的基础字段：
 
 ```json
 {
   "base_url": "http://192.168.1.10:17890",
   "device_token": "replace-with-collector-token",
   "refresh_sec": 60,
-  "stale_after_sec": 180
+  "stale_after_sec": 180,
+  "display": {
+    "mode": "single_screen_cycle",
+    "rotation_sec": 8,
+    "sections": ["overview", "activities", "personal_alerts"]
+  }
 }
 ```
 
 - 缺少配置或字段非法时显示“未配置”引导页，说明将 `config.example.json` 复制为 `config.json` 并填写采集器地址与 Token。
 - `refresh_sec` 最小 15 秒，默认 60 秒；`stale_after_sec` 默认 180 秒。
 - Token 保存在 SD 卡上，属于物理可读的局域网共享密钥；只用于只读接口，可随时在采集器重新生成。
+- `display` 为可配置展示模型；v1 只实现 `mode = "single_screen_cycle"`。`rotation_sec`、`sections` 的字段名与默认值是候选结构，最终以布局评审结果为准；未知模式回退到默认单屏布局并提示配置错误。
 
-### 页面与信息架构
+### 页面与信息架构（方向已确认，细节待评审）
 
-屏幕 320×240，三页横向切换：
-
-| 页面 | 内容 | 说明 |
-| --- | --- | --- |
-| 总览 | 社区统计（主题数、帖子数、日活跃）、最新话题列表 | 首屏；话题单行截断，显示分类与回复数 |
-| 活动 | 进行中、即将开始、近期往期 | 每项显示状态标签、标题、日期范围、热度；按状态分组后滚动 |
-| 个人 | 用户名、信任等级、未读通知、未读私信、获赞/发帖等 | 未登录时显示引导文案，不显示 `null` 占位数据 |
-
-公共布局：
-
-- 顶部状态栏：应用名、当前页指示、连接状态点（正常/过期/离线）、数据生成时间。
-- 底部提示栏：`◀ ▶ 切页  ▲ ▼ 滚动  HOME 退出`。
-- 列表滚动：当前页维护 `scroll_offset`，不重绘整页；数据更新后若索引越界则回退。
-- 空状态：来源无数据时显示“暂无数据”，不显示空白页面。
+- **可配置展示**：布局由 `display.mode` 选择；首版只内置 `single_screen_cycle`，后续可增加其他布局而不改变快照契约。
+- **首版单屏动态展示**：320×240 单屏，不采用多页横向切换。顶部状态栏固定；主内容区按配置动态切换/轮播以下区块：
+  - **总览**：社区统计（主题数、帖子数、日活跃）与一条最新话题。
+  - **活动**：活动汇总（进行中/往期/覆盖月份等）与一条进行中或近期活动。
+  - **个人提醒**：未读通知/私信计数与最近一条提醒；未登录或会话失效时显示引导。
+- **提醒优先级**：个人提醒区块与状态栏提醒标记的具体优先级、轮播顺序、停留时间、是否在未读时优先展示，待布局评审确认（Q-008）。
+- **配置能力**：至少支持启用/禁用区块、调整区块顺序、调整轮播间隔；配置项最终随布局评审定稿。
+- **状态栏**：应用名、连接状态点（正常/过期/离线）、个人提醒标记（未读时显示）、数据生成时间。
+- **空状态**：区块无数据时显示“暂无数据”，不显示空白页面；`personal.status` 为 `disabled`/`expired` 时显示登录引导，不显示 `null` 占位。
 
 ### 视觉规范
 
@@ -399,16 +462,15 @@ holocubic-app/package/
 - 主文字 `#E6EDF3`，次文字 `#8B98A8`。
 - 强调色 `#22C55E`（正常/进行中），信息色 `#38BDF8`，警告色 `#F59E0B`（过期），错误色 `#EF4444`（离线/认证失效）。
 - 8px 网格；字号 12（辅助）、14（正文）、20（标题）、28（关键数字）；圆角 6–8px。
-- 状态不能只靠颜色表达：同时使用文字（如“已过期”“离线”）和颜色点。
+- 状态不能只靠颜色表达：同时使用文字（如“已过期”“离线”“未登录”）和颜色点。
 - 应用图标与 `info.html` 使用同一套配色，`info.html` 内嵌 Base64 图标。
 
 ### 按键与生命周期
 
-- `key.on(key.LEFT / key.RIGHT, ...)`：`key.SHORT` 切页，循环切换。
-- `key.on(key.UP / key.DOWN, ...)`：`key.SHORT` 滚动一行；`key.LONG_REPEAT` 连续滚动。
 - `key.on(key.HOME, ...)`：`key.SHORT` 调用 `app.exit()`；系统 HOME 退出路径同时生效。
-- 定时器：`tmr.create()` 创建轮询定时器；回调中检查 `app.exiting()` 和运行标志，退出后忽略迟到响应。
-- 退出清理：停止并注销定时器、调用 `key.off()`、将运行标志置为 `false`。
+- 其余按键（切换区块、滚动、手动刷新等）随布局评审确定；v1 不预设与多页布局绑定的按键语义。
+- 定时器：`tmr.create()` 创建轮询/轮播定时器；回调中检查 `app.exiting()` 和运行标志，退出后忽略迟到响应。
+- 退出清理：停止并注销所有定时器、调用 `key.off()`、将运行标志置为 `false`。
 - 网络请求：同一时刻只允许一个在途请求；超时 5 秒；失败后退避（60 → 120 → 300 秒），成功后恢复 `refresh_sec`。
 - 不使用阻塞式同步请求，避免卡住 LVGL 主循环。
 
@@ -419,29 +481,32 @@ holocubic-app/package/
 | 未配置 | 配置缺失/非法 | 引导页，HOME 可退出 |
 | 首次加载 | 启动后尚无快照 | “正在连接采集器…” |
 | 正常 | 快照成功且未过期 | 正常数据 + 绿色状态点 |
-| 过期 | 请求失败，但已有旧快照；或 `generated_at` 超过 `stale_after_sec` | 显示旧数据 + 黄色“已过期” + 上次成功时间 |
-| 认证失效 | `personal.status="expired"` | 公开页正常；个人页提示在电脑端重新登录 |
+| 过期 | 请求失败，但已有旧快照；或 `generated_at` 超过 `stale_after_sec` | 显示旧公开数据 + 黄色“已过期” + 上次成功时间 |
+| 认证失效 | `personal.status="expired"` | 公开/活动正常；个人提醒区块提示在电脑端重新登录 |
+| 未登录 | `personal.status="disabled"` | 公开/活动正常；个人提醒区块显示登录引导 |
 | 协议不兼容 | `schema_version` 非 1 | 提示更新采集器或应用 |
 | 离线 | 多次失败且从未成功 | “无法连接采集器” + 检查地址/Token 提示 |
 
 ## 安全与隐私
 
 - 论坛 Cookie 只存在于系统 WebView 和 Rust 进程内存；不写入日志、SQLite、配置文件或设备。
+- 个人数据（含提醒）只在内存中保存；会话失效时立即清空，不写入 SQLite。
 - 日志对 `Cookie`、`Authorization`、`X-Device-Token`、查询参数和响应体中的敏感字段做脱敏。
 - 登录窗口加载远程页面时不开放 Tauri IPC 权限；管理界面的能力配置只作用于本地页面。
 - 本地 API 默认仅监听 `127.0.0.1`；开启局域网时强制 Token，且只提供只读接口。
 - 局域网 HTTP 为明文传输，Token 可被同网段嗅探；仅建议在可信家庭/办公局域网使用，不暴露到公网。
 - 不实现任何绕过验证码、风控、限流或访问控制的行为。
-- 活动看板数据标注来源链接；上线前确认其使用条款和可接受的使用方式。
+- 不请求、不解析、不缓存第三方活动看板的数据或脚本；只参考公开可见的统计方法并独立实现。
 
 ## 失败模式与降级
 
 | 失败 | 采集器行为 | 设备行为 |
 | --- | --- | --- |
-| 论坛公开接口超时/5xx | 退避重试；保留旧快照；`health.sources` 标错 | 继续显示旧快照，过期后标“已过期” |
+| 论坛公开接口超时/5xx | 退避重试；保留旧公开快照；`health.sources` 标错 | 继续显示旧公开数据，过期后标“已过期” |
 | 论坛返回非法 JSON | 记录脱敏错误；不覆盖旧快照 | 同上 |
-| 登录态 401/403 | 停止个人采集，标记 `expired`，公开数据继续 | 个人页提示重新登录，公开页正常 |
-| 活动看板不可用 | 保留旧活动或清空为不可用状态，不影响社区数据 | 活动页显示上次数据或“暂无数据” |
+| 登录态 401/403 | 清空个人字段，标记 `personal.status="expired"`，公开数据继续 | 个人提醒区块提示重新登录，公开/活动正常 |
+| 通知接口临时失败（会话仍有效） | 保留上次个人值，标记 `personal.status="error"`；公开数据继续 | 显示上次个人值并标记过期/异常 |
+| 活动规则误判或候选不足 | 记录候选数、分类结果与警告；保留上次统计或输出空统计；支持本地覆盖纠偏 | 活动区块显示统计或“暂无数据”，不影响其他区块 |
 | 采集器未启动 | 无服务 | 显示离线；退避重试；保留旧数据（若本次运行已拉取过） |
 | Token 错误 | 返回 401 | 提示检查 Token |
 | 快照过大 | 归一化阶段截断并记录警告 | 正常解析；若仍超限则视为解析失败并保留旧数据 |
@@ -449,23 +514,26 @@ holocubic-app/package/
 
 ## 测试策略
 
-- **Rust 单元测试**：来源解析器（固定 JSON 样本）、文本截断、活动分组、快照序列化与大小预算、Token 校验、退避计算、保留策略。
-- **Rust 集成测试**：用本地 mock HTTP 服务模拟论坛与活动看板；测试调度、失败降级、`/api/v1/snapshot` 契约和 503/401 响应。CI 不访问真实论坛。
+- **Rust 单元测试**：公开接口解析器、活动候选/分类/状态/月份规则、提醒归一化、文本截断、快照序列化与大小预算、Token 校验、退避计算、保留策略。
+- **Rust 集成测试**：用本地 mock HTTP 服务模拟论坛公开接口、登录态接口与通知接口；测试调度、失败降级、个人数据清空、`/api/v1/snapshot` 契约和 503/401 响应。CI 不访问真实论坛。
+- **活动规则测试**：使用论坛字段构造的固定样本覆盖：结束关键词、日期区间、缺失日期、跨月活动、置顶排序、去重、月度统计和人工覆盖。
 - **契约测试**：将快照 JSON 示例作为 schema 校验样本；设备端解析字段与示例保持一致。
-- **真机回归清单**：首次配置、正常刷新、服务端停止/恢复、Token 错误、配置缺失、HOME 退出与重开、断网 5 分钟后恢复、登录失效（M2）。
+- **真机回归清单**：首次配置、正常刷新、单屏动态展示/轮播、服务端停止/恢复、Token 错误、配置缺失、HOME 退出与重开、断网 5 分钟后恢复、登录失效与个人提醒隐藏。
 - **静态检查**：`cargo fmt --check`、`cargo clippy -- -D warnings`、前端类型检查与构建。
 - **登录态验证**：M0 手动验证矩阵，记录到 [项目记录](05-records.md)；不把真实 Cookie 放入测试夹具。
 
 ## 扩展点
 
 - 新数据源：实现来源解析器并合并进 `Snapshot`，不改变设备端协议。
-- 历史趋势：M3 增加 `metric_samples` 与趋势页，设备端按 `schema_version` 兼容新增字段。
+- 新展示布局：扩展 `display.mode` 与 Lua 布局模块，复用同一快照契约。
+- 历史趋势：后续增加 `metric_samples` 与趋势展示，设备端按 `schema_version` 兼容新增字段。
 - 多设备配置：同一局域网内不同 HoloCubic 可共用同一 Token；如需隔离，再引入多 Token（不在 MVP）。
 - 平台扩展：`auth` 模块按平台适配 Cookie 读取，核心采集与设备端不受影响。
 
 ## 待确认设计项
 
-1. 管理界面是否需要中文/英文双语；MVP 默认中文。
-2. 活动分组是严格按快照 `status`，还是按当前日期重新计算；MVP 先按快照 `status`，并在测试中固定规则。
-3. 个人页在未登录时是否仍展示公开用户摘要；MVP 不展示，仅显示登录引导。
-4. 是否允许手动刷新按键；MVP 仅自动刷新，避免与现有按键语义冲突。
+1. **Q-008 单屏动态展示细节**：轮播顺序、停留时间、提醒优先级、按键交互、区块启用/排序配置项。
+2. **Q-009 活动规则细节**：候选分类/关键词表、弱信号阈值、日期解析规则、本地覆盖清单格式。
+3. 管理界面是否需要中文/英文双语；v1 默认中文。
+4. 是否允许手动刷新按键；v1 仅自动刷新，避免与布局按键冲突。
+5. 未登录时个人提醒区块是否展示公开用户摘要；v1 不展示，仅显示登录引导。

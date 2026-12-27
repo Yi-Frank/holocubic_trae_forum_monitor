@@ -1,11 +1,20 @@
 # 开发指南
 
-> 状态：草案（待评审）  
+> 状态：已确认（范围）；布局与活动规则细节待评审  
 > 更新日期：2026-12-27
 
 ## 当前仓库状态
 
 仓库处于规划阶段，仅包含文档与 `.gitignore`，尚未创建 `collector` 和 `holocubic-app` 代码。本文中的构建命令是脚手架建立后的目标命令，执行前先确认对应目录与脚本已存在。
+
+## 文档强制规则
+
+所有开发任务必须遵守 [文档执行规则](README.md#文档执行规则强制)。最低要求：
+
+1. 开工前先阅读受影响文档，确认范围、契约和已知缺陷。
+2. 需求、设计、接口、配置、测试策略变化时，同步更新文档，不允许代码与文档长期不一致。
+3. 每个任务结束前更新 [项目记录](05-records.md) 或 [缺陷管理](06-defects.md)，并执行文档收尾检查清单。
+4. 文档未同步的任务不视为完成，不进入下一里程碑。
 
 ## 开发环境
 
@@ -24,6 +33,8 @@
 - 前端：Node.js + pnpm。
 - HoloCubic 真机、SD 卡、可用的 2.4GHz/局域网 Wi-Fi。
 - 可选：设备 DevTools，用于查看设备 IP、上传应用包和调试。
+
+v1 只支持 Windows；macOS/Linux 目前没有测试平台，不纳入 v1 构建与发布验证。
 
 环境检查：
 
@@ -49,7 +60,8 @@ holocubic_trae_forum_monitor/
 │   │       ├── main.rs
 │   │       ├── config.rs
 │   │       ├── auth.rs
-│   │       ├── sources/
+│   │       ├── sources/           # forum_public / forum_private
+│   │       ├── activities.rs      # 活动候选、分类、状态、统计
 │   │       ├── normalize.rs
 │   │       ├── store.rs
 │   │       ├── scheduler.rs
@@ -88,16 +100,18 @@ device_token = ""
 # 采集周期（秒）
 forum_public_sec = 60
 forum_private_sec = 60
-activity_board_sec = 1800
 
-# 可选：关闭活动看板来源
-activity_board_enabled = true
-activity_board_url = "https://traedemo.lfzy.top/activity-board/assets/js/data.js"
+# 活动候选发现规则（仅访问论坛公开接口，不访问第三方看板）
+activity_scan_sec = 1800
+activity_categories = [29, 44, 4]
+activity_keywords = ["活动", "大赛", "挑战赛", "创作赛", "训练营", "有奖", "福利", "征集", "嘉年华"]
+activity_max_topics = 100
 ```
 
 - 不要提交真实 `config.toml`、Token、Cookie 或数据库。
 - 开启局域网模式时，将 `bind` 改为 `0.0.0.0`（或具体网卡地址）、`lan_enabled = true`，并生成随机 Token。
 - Windows 防火墙首次监听局域网端口时会提示，只允许可信私有网络。
+- 配置中不得出现第三方活动看板的地址或数据源开关；活动统计只来自论坛公开接口。
 
 ### HoloCubic 配置
 
@@ -108,9 +122,18 @@ activity_board_url = "https://traedemo.lfzy.top/activity-board/assets/js/data.js
   "base_url": "http://192.168.1.10:17890",
   "device_token": "<与采集器一致的 Token>",
   "refresh_sec": 60,
-  "stale_after_sec": 180
+  "stale_after_sec": 180,
+  "display": {
+    "mode": "single_screen_cycle",
+    "rotation_sec": 8,
+    "sections": ["overview", "activities", "personal_alerts"]
+  }
 }
 ```
+
+- v1 只实现 `display.mode = "single_screen_cycle"`：在 320×240 单屏内动态展示总览、活动、个人提醒。
+- `display` 的具体字段名、默认值、轮播顺序与按键交互以布局评审结果为准；评审后同步更新本示例和 [系统设计](03-design.md)。
+- 未知 `display.mode` 回退到默认单屏布局并提示配置错误。
 
 ## 常用命令（脚手架完成后）
 
@@ -143,15 +166,23 @@ curl.exe -H "X-Device-Token: <token>" http://127.0.0.1:17890/api/v1/snapshot
 
 ## 开发约定
 
+### 通用
+
+- 遵守 [文档执行规则](README.md#文档执行规则强制)，开工前读文档，完成前更新文档与记录。
+- 不访问、不解析、不缓存第三方活动看板的数据或脚本；活动数据只来自论坛公开接口。
+- 个人数据（含提醒）只在内存中保存，不写入 SQLite、日志或设备。
+
 ### Rust
 
 - 使用 `rustfmt` 与 `clippy -D warnings` 作为提交前门禁。
 - 异步运行时使用 Tokio；网络请求使用 `reqwest`；HTTP 服务使用 `axum`；SQLite 使用 `rusqlite`（bundled）。
 - 错误使用明确的错误类型（`thiserror`），在边界处转换为用户可读信息；不把 `unwrap()` 用于网络、文件、解析等可失败路径。
-- 日志使用 `tracing`；禁止记录 Cookie、Token、Authorization、完整响应体。
+- 日志使用 `tracing`；禁止记录 Cookie、Token、Authorization、完整响应体、通知正文或私信内容。
 - 解析器只依赖固定 JSON 结构，对缺失字段容错；新增字段先加测试夹具。
+- 活动识别与统计规则必须独立实现、可配置、可测试；不得复制第三方看板代码或数据文件。
 - Tauri 命令保持异步；Cookie 读取不在同步命令或事件回调中执行。
 - 管理界面与登录窗口使用不同的窗口标签和权限配置；远程页面不开放 Tauri IPC。
+- 登录态 401/403 时必须清空内存中的个人字段，并标记 `personal.status="expired"`。
 
 ### TypeScript / 前端
 
@@ -163,17 +194,18 @@ curl.exe -H "X-Device-Token: <token>" http://127.0.0.1:17890/api/v1/snapshot
 
 - 不污染全局命名空间；模块用局部表组织。
 - 使用 `app.current().entry` 推导安装目录；资源使用包内相对路径，LVGL 路径按官方规则把 `/sd/` 映射为 `S:/`。
+- 展示布局由 `display` 配置驱动；v1 只实现 `single_screen_cycle`，不在页面逻辑中写死多页切换。
 - 网络请求异步执行，同一时刻最多一个在途请求；回调先检查退出标志。
-- 退出时注销定时器、调用 `key.off()`；真机验证 HOME 退出后重新打开无残留回调。
+- 退出时注销所有定时器（轮询与轮播）、调用 `key.off()`；真机验证 HOME 退出后重新打开无残留回调。
 - JSON 解析用 `pcall` 包裹；字段缺失时使用默认值，不直接索引可能为 `nil` 的嵌套表。
-- 列表与标题在渲染前截断，避免超出 320×240 布局。
+- 标题与提醒文本在渲染前截断，避免超出 320×240 单屏布局。
 - 不在设备端保存论坛账号、密码或 Cookie。
 
 ### 文档与提交
 
 - 提交信息使用 Conventional Commits，例如 `docs: add feasibility analysis`、`feat(collector): add snapshot endpoint`、`fix(holocubic): handle stale snapshot`。
 - 分支建议：`feat/...`、`fix/...`、`docs/...`；直接提交到 `main` 前确保检查通过。
-- 影响范围、接口或部署方式的变更，同时更新 [项目计划](02-plan.md)、[系统设计](03-design.md) 和 [项目记录](05-records.md)。
+- 影响范围、接口、活动规则或部署方式的变更，同时更新 [项目计划](02-plan.md)、[系统设计](03-design.md)、本文和 [项目记录](05-records.md)。
 - 缺陷登记到 [缺陷管理](06-defects.md)，修复提交关联缺陷编号。
 
 ## 调试方法
@@ -188,8 +220,9 @@ curl.exe -i http://127.0.0.1:17890/api/v1/health
 curl.exe -i -H "X-Device-Token: <token>" http://127.0.0.1:17890/api/v1/snapshot
 ```
 
-- 模拟来源失败：临时断网、修改错误 URL、返回非法 JSON 的 mock 服务；确认设备仍拿到旧快照且 `health.stale=true`。
-- 登录态调试：先在 Tauri 登录窗口确认页面已登录，再检查 Rust 侧认证状态；不要打印 Cookie 原文。
+- 模拟来源失败：临时断网、修改错误 URL、返回非法 JSON 的 mock 服务；确认设备仍拿到旧公开快照且 `health.stale=true`。
+- 登录态调试：先在 Tauri 登录窗口确认页面已登录，再检查 Rust 侧认证状态；不要打印 Cookie 原文。确认个人字段在会话失效后清空、`personal.alerts` 为空。
+- 活动统计调试：输出候选来源、去重数量、分类结果、状态推断和月度统计；用人工抽样核对误判，不请求第三方看板。
 
 ### HoloCubic
 
@@ -198,10 +231,10 @@ curl.exe -i -H "X-Device-Token: <token>" http://127.0.0.1:17890/api/v1/snapshot
 - 应用部署路径：`/sd/apps/trae_monitor/`；上传后在 Launcher 中重新扫描应用。
 - 常见排查顺序：
   1. 设备能否 ping/访问采集器端口；
-  2. `config.json` 是否存在、Token 是否一致；
+  2. `config.json` 是否存在、Token 是否一致、`display` 是否合法；
   3. 采集器是否开启局域网模式并监听正确网卡；
   4. 快照是否超过大小预算或字段不符合契约；
-  5. 按 HOME 退出再进入，确认定时器和请求回调已重置。
+  5. 按 HOME 退出再进入，确认轮询/轮播定时器和请求回调已重置。
 
 ## 测试要求
 
@@ -215,30 +248,36 @@ cargo test --workspace
 
 测试数据放在各模块的 `fixtures/` 或 `tests/fixtures/`，必须脱敏：
 
-- 论坛公开接口固定样本（可包含公开话题与统计）；
-- 活动看板 `data.js` 的最小裁剪样本；
-- 不包含真实 Cookie、Token、手机号、邮箱或私信内容。
+- 论坛公开接口固定样本（话题、统计、分类、活动候选分类）；
+- 论坛登录态接口固定样本（会话、通知；去除真实用户隐私内容）；
+- 活动规则样本（用论坛字段构造，覆盖结束关键词、日期区间、缺失日期、跨月、置顶、去重）；
+- 不包含真实 Cookie、Token、手机号、邮箱、私信内容或第三方看板数据文件。
 
 真机回归清单（每次涉及设备端或接口契约的变更执行）：
 
 - [ ] 首次启动、未配置引导、配置正确后恢复
-- [ ] 正常刷新与三页切换、列表滚动
+- [ ] 单屏动态展示正常，总览/活动/个人提醒按配置轮播
+- [ ] 提醒优先级与状态栏提醒标记符合布局评审结论
 - [ ] 采集器停止/恢复后的离线与自动恢复
 - [ ] Token 错误提示
-- [ ] 快照过期提示与旧数据保留
+- [ ] 快照过期提示与旧公开数据保留
+- [ ] 登录态失效后个人提醒区域隐藏旧数据并提示重新登录
 - [ ] HOME 退出后重新打开无残留定时器/回调
-- [ ] 登录态失效后的个人页提示（M2）
 - [ ] 断网 5 分钟后恢复（M1 验收）
 
 ## 发布检查清单
 
 ### 采集器
 
+- [ ] v1 仅发布 Windows 版本；未验证的 macOS/Linux 不宣称支持
 - [ ] 版本号、变更记录、配置示例同步更新
 - [ ] 无真实 Token/Cookie 进入安装包或仓库
 - [ ] 默认监听 `127.0.0.1`；局域网模式需要显式开启
-- [ ] 安装包在干净环境可启动并按文档完成登录/配置
+- [ ] 安装包在干净 Windows 环境可启动并按文档完成登录/配置
+- [ ] 登录态、个人数据与消息提醒验收通过
+- [ ] 活动统计只来自论坛公开接口，配置与代码中无第三方看板请求
 - [ ] 已知 S1/S2 缺陷全部关闭
+- [ ] 文档收尾检查清单全部通过
 
 ### HoloCubic 应用
 
@@ -246,5 +285,6 @@ cargo test --workspace
 - [ ] 包根目录包含 `info.html` 与原始 `main.png`，`icon = main.png`
 - [ ] 多语言名称/描述/界面无缺字或截断，未知语言有回退
 - [ ] 真机 HOME 退出与重新打开正常
-- [ ] `info.html` 写明配置方法、按键、退出方式、数据来源与第三方活动看板署名
+- [ ] 单屏动态展示、配置校验与回退正常
+- [ ] `info.html` 写明配置方法、按键、退出方式、数据来源（forum.trae.cn）
 - [ ] 换一个安装目录名启动仍可加载模块、图片和配置
