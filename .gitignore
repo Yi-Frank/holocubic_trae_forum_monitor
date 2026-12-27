@@ -1,0 +1,39 @@
+# OS / Editor
+.DS_Store
+Thumbs.db
+Desktop.ini
+.idea/
+.vscode/
+
+# Rust / Tauri
+target/
+**/target/
+**/src-tauri/gen/
+*.pdb
+
+# Node / Frontend
+node_modules/
+dist/
+.vite/
+*.tsbuildinfo
+pnpm-debug.log*
+npm-debug.log*
+yarn-error.log*
+
+# Local runtime data, caches, logs
+/data/
+/logs/
+/coverage/
+*.log
+*.db
+*.sqlite
+*.sqlite3
+
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+secrets/
+*.secret.*
+collector/config.toml
+holocubic-app/package/config.json
