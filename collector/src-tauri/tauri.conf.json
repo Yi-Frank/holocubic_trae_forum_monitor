@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "TRAE 社区监控 · M0 登录态验证",
+        "title": "TRAE 社区监控 · 采集器",
         "width": 1000,
         "height": 780,
         "minWidth": 880,

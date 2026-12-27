@@ -2,7 +2,7 @@
 
 在本地采集 TRAE 社区数据，并通过 HoloCubic 设备上的 Lua 应用展示。
 
-> 当前阶段：M0-A 登录态验证原型已通过用户人工测试（2026-12-27）；下一步 M0-B HoloCubic 设备拉取验证。`collector/` 已可运行；`holocubic-app/` 尚未创建。
+> 当前阶段：M1 采集器核心已实现并完成本机与设备联调（2026-12-27）：真实公开数据、活动统计、登录态个人数据与提醒、SQLite 恢复、本地只读 API、托盘图标、关闭到托盘与单实例已接通；设备端 M0-B 静态单屏应用可直接拉取真实快照。下一步等待真机人工验证与 M2 单屏动态展示。`collector/` 与 `holocubic-app/package/` 均已落地。
 
 ## 目标架构
 
@@ -36,13 +36,16 @@ forum.trae.cn（Discourse JSON API：公开接口 + 登录态接口）
 | `collector` | Windows 桌面应用（Tauri 2 + Rust） | 登录、公开与个人数据采集、活动识别统计、存储、提供本地只读 API |
 | `holocubic-app` | HoloCubic SD 卡 Lua 应用包 | 拉取快照并在 320x240 屏幕上按配置动态展示 |
 
-计划中的目录结构：
+当前目录结构：
 
 ```text
-collector/                 # 本地采集器（Rust + Tauri 2）
+collector/                 # 本地采集器（Rust + Tauri 2），含 config.example.toml 与固定测试样本
 holocubic-app/package/     # 部署到 /sd/apps/trae_monitor/ 的应用包
+scripts/                   # 辅助脚本（含 M0-B 临时样例快照服务）
 docs/                      # 项目文档
 ```
+
+M1 运行方式、配置与接口验证见 [开发指南](docs/04-development.md#m1-采集器运行与联调) 与 [collector/README.md](collector/README.md)。
 
 ## 可行性结论
 

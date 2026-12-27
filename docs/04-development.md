@@ -1,13 +1,142 @@
 # 开发指南
 
-> 状态：已确认（范围）；布局与活动规则细节待评审  
+> 状态：已确认（范围）；M1 采集器核心已实现，布局细节待评审  
 > 更新日期：2026-12-27
 
 ## 当前仓库状态
 
-- M0-A 登录态验证原型已创建在 `collector/`（Tauri 2 + Rust + Vite/TypeScript），运行说明见 [collector/README.md](../collector/README.md)。
-- `holocubic-app/` 尚未创建，将在 M0-B 设备拉取验证阶段建立。
-- 构建、测试与运行命令以当前已落地目录为准；未创建的脚本与目录在命令中标注为“脚手架后生效”。
+- M1 采集器已在 `collector/` 实现：配置、公开数据源、活动识别统计、SQLite 公开快照、调度与退避、本地只读 API（Token 校验）、登录态个人数据与提醒；运行说明见 [collector/README.md](../collector/README.md)。
+- M0-A 登录窗口与 Cookie 读取逻辑保留并整合进 M1；M0-B 的 `holocubic-app/package/` 与 `scripts/m0b-snapshot-server.mjs` 保留，其中临时快照服务仅用于 M0-B 样例验证，不再用于 M1 联调。
+- 设备端 M0-B 静态单屏应用与 M1 快照契约兼容，无需改代码即可显示真实公开数据与个人状态。
+- 最新便携 release exe：`artifacts/TRAE-Community-Monitor-M1.exe`（`artifacts/` 被忽略，不提交）。
+
+## M0-B 设备拉取验证
+
+M0-B 目标：HoloCubic 真机通过局域网 HTTP 拉取快照，渲染统计数字、最新话题、活动摘要和个人提醒，并验证失败降级与恢复。
+
+### 1. 启动临时快照服务
+
+在仓库根目录执行：
+
+```pwsh
+node scripts/m0b-snapshot-server.mjs
+```
+
+- 默认监听 `0.0.0.0:17890`，默认设备 Token 为 `m0b-local-token`；可通过环境变量 `M0B_PORT`、`M0B_TOKEN` 覆盖。
+- 启动日志会打印本机局域网地址，例如 `http://192.168.x.x:17890/api/v1/snapshot`。
+- Windows 防火墙首次提示时只允许可信私有网络。
+- 该服务返回**样例快照**，仅用于验证设备拉取与渲染，不代表实时论坛数据。
+
+接口冒烟检查：
+
+```pwsh
+# 无 Token 应返回 401
+curl.exe -sS -o NUL -w "%{http_code}`n" http://127.0.0.1:17890/api/v1/snapshot
+# 带 Token 应返回 200
+curl.exe -sS -H "X-Device-Token: m0b-local-token" -o NUL -w "%{http_code}`n" http://127.0.0.1:17890/api/v1/snapshot
+```
+
+### 2. 部署 HoloCubic 应用包
+
+1. 将 `holocubic-app/package/` 内的全部文件复制到设备 `/sd/apps/trae_monitor/`。也可通过设备固件文件 API `PUT /api/system/fs/upload?path=...` 上传，目录用 `POST /api/system/fs/mkdir?path=...` 创建。
+2. 将设备上的 `config.example.json` 复制为 `config.json`，把 `base_url` 改为电脑局域网地址（例如 `http://192.168.50.100:17890`），`device_token` 与临时服务一致。
+3. 在 Launcher 中短按 `DOWN` 重新扫描应用（或重启设备），然后打开 **TRAE 社区监控**。
+
+`config.json` 属于本机配置，不提交到仓库；仓库只保留 `config.example.json`。
+
+### 3. 预期效果与人工验证项
+
+- 单屏显示：顶部“TRAE 社区监控”和“● 在线”；社区统计（主题/帖子/日活）；最新话题标题与分类/回复/浏览；活动摘要；个人提醒（未读/私信与一条提醒）；底部刷新提示。
+- 停止临时服务：设备保留旧数据，状态变为“已过期”或“离线”，并按 15 → 30 → 60 秒退避重试。
+- 重新启动临时服务：设备自动恢复“在线”并刷新数据。
+- 短按 `HOME` 退出应用，重新打开后无残留定时器或报错。
+- 应用包内已包含 Noto Sans CJK 12/16 中文字体（许可证见 `font/OFL-NotoSansCJK.txt`），用于渲染中文标题与界面文案。
+
+## M1 采集器运行与联调
+
+### 1. 配置
+
+首次启动会在 `%LOCALAPPDATA%\com.holocubic.trae-monitor\config.toml` 生成默认仅本机配置。需要 HoloCubic 局域网访问时，编辑该文件：
+
+```toml
+bind = "127.0.0.1"
+port = 17890
+lan_enabled = true
+device_token = "<至少 32 个字符的随机值>"
+```
+
+- `lan_enabled = true` 时实际监听 `0.0.0.0:<port>`，并强制校验 `device_token`（至少 32 个字符）；缺失或过短会使配置校验失败，启动日志与界面显示配置错误并回退为默认仅本机配置。
+- 生成 32 字节随机 Token 的示例（十六进制 64 字符）：
+
+```pwsh
+[Convert]::ToHexString((1..32 | ForEach-Object { Get-Random -Max 256 })).ToLowerInvariant()
+```
+
+- 将同一 Token 写入设备 `/sd/apps/trae_monitor/config.json` 的 `device_token`，`base_url` 指向本机局域网地址与端口。设备端配置不提交到仓库。
+- 完整配置字段与默认值见 `collector/config.example.toml`；`activity_search_categories`、`activity_live_window_days` 与 `[[activity_overrides]]` 说明见 [系统设计](03-design.md#采集端规则m1-抽样后固化)。
+
+### 2. 构建与测试
+
+```pwsh
+# Rust 格式、静态检查与 45 项单元/集成测试
+cargo fmt --manifest-path collector/src-tauri/Cargo.toml --all -- --check
+cargo clippy --manifest-path collector/src-tauri/Cargo.toml --all-targets -- -D warnings
+cargo test --manifest-path collector/src-tauri/Cargo.toml
+
+# 管理界面构建
+pnpm --dir collector build
+
+# 便携 release exe（推荐；会自动构建前端并启用 custom-protocol 嵌入资源）
+pnpm --dir collector tauri build --no-bundle
+
+# 或手动分步构建：必须显式启用 custom-protocol，否则 exe 会加载 localhost:1420 并显示“无法访问此页面”
+pnpm --dir collector build
+cargo build --manifest-path collector/src-tauri/Cargo.toml --release --features custom-protocol
+```
+
+- **重要**：不要只执行不带特性的 `cargo build --release`；缺少 `custom-protocol` 时前端资源不会嵌入 exe（见 [DEF-20261227-01](06-defects.md#def-20261227-01-m1-release-exe-主窗口显示无法访问此页面)）。
+- 本机访问 crates.io 索引较慢时，可在上述 Cargo 命令后追加 `--config 'source.crates-io.replace-with="rsproxy-sparse"' --config 'source.rsproxy-sparse.registry="sparse+https://rsproxy.cn/index/"'` 临时使用镜像；该参数只影响当次命令，不修改仓库配置。使用 Tauri CLI 时可在临时 `~/.cargo/config.toml` 中配置同一镜像，构建完成后移除。
+- 若出现 `cached cgu ... should have an object file` 之类的增量缓存错误，删除 `collector/src-tauri/target/debug/incremental` 或设置 `CARGO_INCREMENTAL=0` 后重试。
+- Tauri 相关版本：`tauri = 2.11.5`、`tauri-build = 2.6.3`、`tauri-plugin-single-instance = 2.4.5`，与 `@tauri-apps/* ~2.11` 对齐；升级时需整体升级并验证托盘/单实例。
+
+### 3. 运行与接口验证
+
+直接运行 `collector/src-tauri/target/release/collector.exe`（或 `artifacts/TRAE-Community-Monitor-M1.exe`）。日志位于 `%LOCALAPPDATA%\com.holocubic.trae-monitor\logs\collector.log.YYYY-MM-DD`，SQLite 位于同目录 `collector.db`。
+
+```pwsh
+# 读取本机配置中的 Token（不打印到日志）
+$cfg = Get-Content "$env:LOCALAPPDATA\com.holocubic.trae-monitor\config.toml" -Raw
+$token = ([regex]::Match($cfg, 'device_token\s*=\s*"([^"]+)"')).Groups[1].Value
+
+# 健康检查（开启 Token 后两个接口都需携带 X-Device-Token）
+curl.exe -sS -H "X-Device-Token: $token" http://127.0.0.1:17890/api/v1/health
+# 无 Token 应返回 401；带 Token 返回 200 快照
+curl.exe -sS -o NUL -w "%{http_code}`n" http://127.0.0.1:17890/api/v1/snapshot
+curl.exe -sS -H "X-Device-Token: $token" http://127.0.0.1:17890/api/v1/snapshot
+```
+
+预期与验证项：
+
+- 首次启动后约 10–20 秒内完成公开数据与活动扫描；`/api/v1/snapshot` 返回 `schema_version=1`，负载 ≤ 12 KB。
+- 停止采集器后重新启动：先从 SQLite 恢复公开快照（`personal.status="disabled"`），登录态验证成功后才返回个人字段与提醒。
+- 未登录时 `personal.status="disabled"`；登录后为 `ok` 并包含用户名、信任等级、未读计数、摘要字段与最多 5 条提醒；会话失效时变为 `expired` 且个人字段为 `null`、`alerts` 为空数组。
+- 设备端每 15/60 秒拉取 `/api/v1/snapshot`；设备配置的 Token 与采集器一致时应显示真实社区统计、最新话题、活动摘要和个人提醒。个人数据仅保存在采集器内存中，不写入 SQLite 或设备。
+
+### 4. 托盘、后台运行与退出
+
+- 启动后任务栏通知区域显示应用图标（蓝黄环形图标）；Windows 11 可能将其收纳到“^”隐藏图标面板，可拖出固定。
+- 关闭主窗口不会退出进程，而是隐藏到托盘；后台采集与本地 API 继续运行。
+- 左键点击托盘图标显示主窗口；右键菜单包含“显示主窗口”“打开社区登录”“退出”；只有“退出”会停止调度器与 HTTP 服务并结束进程。
+- 重复启动 exe 时单实例插件会唤起已有主窗口，不会启动第二套服务。
+
+### 5. 常见排查
+
+- 主窗口显示“无法访问此页面”：确认使用 `pnpm --dir collector tauri build --no-bundle` 或带 `--features custom-protocol` 构建（DEF-20261227-01）。
+- 托盘无图标：确认使用包含托盘的新版 exe，并检查 Windows 11 隐藏图标面板。
+- 设备显示离线/已过期：确认采集器进程运行、防火墙允许私有网络访问 17890 端口、`lan_enabled=true`、设备 `base_url` 为本机局域网 IP。
+- 设备持续认证失败：确认设备 `config.json` 的 `device_token` 与 `%LOCALAPPDATA%\com.holocubic.trae-monitor\config.toml` 一致；修改后重启采集器或等待设备下一次轮询。
+- 活动统计异常：查看日志中 `活动候选`（debug 级别）与 `活动扫描完成` 记录，或使用 `[[activity_overrides]]` 纠偏；不要请求第三方活动看板。
+- 登录态失效：重新打开社区登录窗口完成登录，再在主窗口点击“检查登录态”。
 
 ## 文档强制规则
 
@@ -65,18 +194,21 @@ holocubic_trae_forum_monitor/
 │   ├── src/                       # 管理界面（Vite + TypeScript）
 │   ├── src-tauri/                 # Tauri 配置与 Rust 入口
 │   │   ├── Cargo.toml
+│   │   ├── tests/fixtures/        # 脱敏固定样本（about/latest/search/session/notifications/summary）
 │   │   └── src/
 │   │       ├── main.rs
+│   │       ├── lib.rs             # Tauri 入口、命令、日志与后台任务启动
 │   │       ├── config.rs
-│   │       ├── auth.rs
+│   │       ├── auth.rs            # 登录窗口、Cookie、个人数据刷新
 │   │       ├── sources/           # forum_public / forum_private
-│   │       ├── activities.rs      # 活动候选、分类、状态、统计
-│   │       ├── normalize.rs
-│   │       ├── store.rs
-│   │       ├── scheduler.rs
-│   │       └── api.rs
+│   │       ├── activities.rs      # 活动候选、分类、状态、日期解析、统计
+│   │       ├── normalize.rs       # 快照结构、截断、负载预算
+│   │       ├── store.rs           # SQLite 公开快照与来源状态
+│   │       ├── scheduler.rs       # 公开/活动/登录态/清理调度与退避
+│   │       ├── state.rs           # 内存状态、快照组装、健康汇总
+│   │       └── api.rs             # axum 只读 API 与 Token 校验
 │   ├── config.example.toml       # 配置示例（可提交）
-│   └── config.toml                # 本机配置（忽略，不提交）
+│   └── config.toml                # 本机配置（忽略，不提交；实际路径在 %LOCALAPPDATA%）
 ├── holocubic-app/
 │   └── package/                   # 部署到 /sd/apps/trae_monitor/
 │       ├── app.info
@@ -93,9 +225,22 @@ holocubic_trae_forum_monitor/
 
 ## 配置约定
 
+### 数据与日志位置
+
+采集器运行数据不在 exe 同级目录，而在当前 Windows 用户的本地应用数据目录：
+
+```text
+%LOCALAPPDATA%\com.holocubic.trae-monitor\            # 主窗口 WebView2（EBWebView）、config.toml、collector.db、logs\
+%LOCALAPPDATA%\com.holocubic.trae-monitor-login\      # 登录窗口 WebView2（EBWebView），保存论坛登录态
+```
+
+- M1 已落地 `config.toml`、`collector.db` 与按天滚动的 `logs\collector.log.YYYY-MM-DD`；启动日志记录数据目录、监听地址与 Token 是否已配置（不记录 Token 值）。
+- 清空 `com.holocubic.trae-monitor-login` 可强制退出登录态；替换 exe 或移动项目目录不会影响登录态。
+- 详细数据分类与安全约束见 [系统设计](03-design.md#位置)。
+
 ### 采集器配置
 
-运行时配置位于操作系统应用数据目录，仓库只提交 `collector/config.example.toml`。示例：
+运行时配置位于 `%LOCALAPPDATA%\com.holocubic.trae-monitor\config.toml`，仓库只提交 `collector/config.example.toml`。示例：
 
 ```toml
 # 默认只监听本机；需要 HoloCubic 访问时再开启局域网模式
@@ -103,7 +248,7 @@ bind = "127.0.0.1"
 port = 17890
 lan_enabled = false
 
-# 开启 lan_enabled 后必须设置；至少 32 字节随机值
+# 开启 lan_enabled 后必须设置；至少 32 个字符（建议 32 字节随机值的十六进制表示）
 device_token = ""
 
 # 采集周期（秒）
@@ -113,14 +258,29 @@ forum_private_sec = 60
 # 活动候选发现规则（仅访问论坛公开接口，不访问第三方看板）
 activity_scan_sec = 1800
 activity_categories = [29, 44, 4]
-activity_keywords = ["活动", "大赛", "挑战赛", "创作赛", "训练营", "有奖", "福利", "征集", "嘉年华"]
+activity_strong_categories = [29]
+activity_search_categories = [4, 6, 29, 35, 37, 38, 43, 44, 45]
+activity_keywords = [
+  "活动", "大赛", "挑战赛", "创作赛", "训练营", "有奖",
+  "福利", "征集", "嘉年华", "赢", "送", "抽奖", "奖品", "奖励",
+]
 activity_max_topics = 100
+activity_live_window_days = 45
+
+# 本地纠偏覆盖清单（可选）
+# [[activity_overrides]]
+# topic_id = 12345
+# include = false
+# status = "past"
+# start = "2026-12-01"
+# end = "2026-12-31"
 ```
 
 - 不要提交真实 `config.toml`、Token、Cookie 或数据库。
-- 开启局域网模式时，将 `bind` 改为 `0.0.0.0`（或具体网卡地址）、`lan_enabled = true`，并生成随机 Token。
+- 开启局域网模式时设置 `lan_enabled = true`（实际监听 `0.0.0.0`）并填写至少 32 个字符的随机 Token；`bind` 在局域网模式下不生效。
 - Windows 防火墙首次监听局域网端口时会提示，只允许可信私有网络。
 - 配置中不得出现第三方活动看板的地址或数据源开关；活动统计只来自论坛公开接口。
+- 活动规则细节与阈值见 [系统设计](03-design.md#采集端规则m1-抽样后固化)。
 
 ### HoloCubic 配置
 
@@ -146,7 +306,7 @@ activity_max_topics = 100
 
 ## 常用命令
 
-以下命令在仓库根目录的 pwsh 中执行（HoloCubic 应用与部署脚本尚未创建，相关命令落地后再生效）：
+以下命令在仓库根目录的 pwsh 中执行：
 
 ```pwsh
 # 采集器 Rust 检查与测试（仓库根目录没有 Cargo.toml，使用 manifest-path）
@@ -156,19 +316,22 @@ cargo test --manifest-path collector/src-tauri/Cargo.toml
 
 # 采集器前端与管理界面
 pnpm --dir collector install
+pnpm --dir collector build
 pnpm --dir collector dev
 pnpm --dir collector tauri dev
 
-# 打包（M3 阶段完善）
-# 直接生成可运行 exe，不生成安装包
-pnpm --dir collector tauri build --debug --no-bundle
-# 生成 Windows 安装包（M3 确定最终 target 后使用）
+# 便携 release exe（推荐；Tauri CLI 会启用 custom-protocol 嵌入前端资源）
+pnpm --dir collector tauri build --no-bundle
+# 或手动构建（必须带 custom-protocol）
+cargo build --manifest-path collector/src-tauri/Cargo.toml --release --features custom-protocol
+
+# 打包安装包（M3 阶段完善）
 pnpm --dir collector tauri build --bundles nsis
 
-# 设备端部署（脚本落地后）
+# 设备端部署（部署脚本尚未落地）
 ./scripts/deploy-holocubic.ps1 -DeviceIp 192.168.1.50 -Package ./holocubic-app/package
 
-# 本地接口冒烟测试（M1 本地 API 落地后）
+# 本地接口冒烟测试（Token 从本机 config.toml 读取，见 M1 章节）
 curl.exe -H "X-Device-Token: <token>" http://127.0.0.1:17890/api/v1/snapshot
 ```
 
@@ -178,12 +341,12 @@ curl.exe -H "X-Device-Token: <token>" http://127.0.0.1:17890/api/v1/snapshot
 - 若 Tauri 脚手架使用不同包管理器或目录名，以脚手架结果为准并同步更新本文。
 - 部署脚本必须支持只上传 `package/` 内文件，并默认跳过本机 `config.json`，避免覆盖设备配置；首次部署时可显式初始化配置。
 
-### 打包与托盘（M3 待实现）
+### 打包与托盘（托盘已在 M1 实现，安装包在 M3 完善）
 
-- 当前 M0-A 原型只保证 `pnpm --dir collector tauri dev` 可运行；`tauri.conf.json` 的 `bundle.targets` 仍为 `"all"`，尚未启用托盘。
-- 托盘图标需要给 `tauri` crate 启用 `tray-icon` feature，并在 Rust `setup` 中创建 `TrayIconBuilder`、菜单与关闭到托盘逻辑；不要只在前端或配置文件里“声明”托盘。
+- M1 已构建便携 release exe：`collector/src-tauri/target/release/collector.exe`（约 10 MB），并复制到 `artifacts/TRAE-Community-Monitor-M1.exe`（`artifacts/` 被忽略，不提交）。
+- M1 已实现托盘图标、托盘菜单、关闭到托盘与单实例（见 [系统设计](03-design.md#托盘图标与后台常驻m1-已实现) 与 D-024）；当前便携 exe 仍不含安装包、未签名，`tauri.conf.json` 的 `bundle.targets` 仍为 `"all"`，正式安装包与 CSP 加固在 M3 实现。
 - 打包后验证 exe 图标、安装包图标、托盘图标来自同一套 `src-tauri/icons/` 资源；HoloCubic 的 `main.png` 单独维护。
-- 托盘“退出”必须真正停止调度器、本地 HTTP 服务并释放 WebView；关闭主窗口默认只隐藏到托盘，行为见 [系统设计](03-design.md#打包与托盘m3)。
+- 托盘“退出”必须真正停止调度器、本地 HTTP 服务并释放 WebView；关闭主窗口默认只隐藏到托盘。
 - M0-A 的 `app.security.csp` 为 `null`，仅用于开发调试；M3 发布前按设计文档加固。
 
 ## 开发约定
@@ -266,9 +429,10 @@ curl.exe -i -H "X-Device-Token: <token>" http://127.0.0.1:17890/api/v1/snapshot
 任务完成前至少执行：
 
 ```pwsh
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+cargo fmt --manifest-path collector/src-tauri/Cargo.toml --all -- --check
+cargo clippy --manifest-path collector/src-tauri/Cargo.toml --all-targets -- -D warnings
+cargo test --manifest-path collector/src-tauri/Cargo.toml
+pnpm --dir collector build
 ```
 
 测试数据放在各模块的 `fixtures/` 或 `tests/fixtures/`，必须脱敏：

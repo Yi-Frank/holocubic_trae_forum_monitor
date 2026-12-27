@@ -27,6 +27,12 @@
 | D-016 | 2026-12-27 | 任务执行中助手仅允许只读 Git 查询；所有提交、变更、合并等 Git 写操作均由用户执行 | 已采用（用户确认） | 助手不得执行 `add`/`commit`/`merge`/`rebase`/`push` 等；任务收尾只报告变更文件、验证结果和建议提交信息 |
 | D-017 | 2026-12-27 | M0-A 登录窗口使用独立 WebView2 数据目录；窗口创建与 Cookie 读取均走异步路径 | 已采用 | 避免多个 WebView2 环境共用用户数据目录及同步命令阻塞主线程；登录窗口不授予 Tauri IPC 权限 |
 | D-018 | 2026-12-27 | 将 Windows exe/安装包与托盘图标纳入 M3；v1 优先便携 exe + NSIS 安装包，托盘使用 Tauri `tray-icon` | 已采用 | 关闭主窗口默认隐藏到托盘；菜单提供显示主窗口、打开社区登录、退出；真正退出时释放调度器/HTTP 服务/WebView |
+| D-019 | 2026-12-27 | 采集器运行数据不写 exe 同级目录；WebView2/登录态与后续配置、SQLite、日志统一放在 `%LOCALAPPDATA%` 下应用标识目录 | 已采用 | 登录窗口使用独立 `{identifier}-login` 目录；个人数据仍仅内存保存；移动 exe 不影响数据 |
+| D-020 | 2026-12-27 | M0-B 使用 `holocubic-app/package/` 最小 Lua 应用与 `scripts/m0b-snapshot-server.mjs` 临时快照服务进行真机拉取验证 | 已采用 | 应用为单屏静态布局，内嵌 OFL 中文字体；临时服务只返回样例数据，不接真实论坛；验证通过后再进入 M1 正式实现 |
+| D-021 | 2026-12-27 | M1 采集器按 `config`/`auth`/`sources`/`activities`/`normalize`/`store`/`scheduler`/`api`/`state` 模块落地；SQLite 仅存公开快照与来源状态，个人数据仅内存；启动先从 SQLite 恢复公开快照且个人状态为 `disabled`；本地 API 对 `/api/v1/health` 与 `/api/v1/snapshot` 统一执行 Token 常量时间校验与负载预算截断 | 已采用 | 满足 M1 完成标准；来源失败保留旧值并标记 `degraded/stale`；个人数据不落盘；本地接口在无 Token 时返回 401，无快照返回 503 |
+| D-022 | 2026-12-27 | 基于论坛真实样本固化活动规则：扫描分类与强信号分类分离（扫描 `[29,44,4]`、强信号 `[29]`）、关键词搜索结果增加分类白名单 `[4,6,29,35,37,38,43,44,45]` 与更高互动阈值、增加元信息排除、45 天无日期窗口、扩展日期解析与 `[[activity_overrides]]` 覆盖清单 | 已采用 | 抽样发现分类 44/4 含大量训练营作业/公告，且搜索会命中非活动分类讨论帖；修订后候选由 79 降至 63，活动统计更贴近真实活动；规则详见 03-design |
+| D-023 | 2026-12-27 | M1 联调时将设备 Token 轮换为 32 字节随机值的十六进制表示（64 字符），同步写入本机 `config.toml` 与设备 `config.json`；设备端继续使用 M0-B 静态单屏应用拉取真实快照 | 已采用 | 满足局域网模式 Token 强度要求；设备端无需改代码即可显示真实公开数据与个人状态；真实 Token 不写入仓库或文档 |
+| D-024 | 2026-12-27 | 将托盘图标、关闭到托盘与单实例从 M3 提前到 M1 实现：启用 `tray-icon`，菜单含显示主窗口/打开社区登录/退出；接入 `tauri-plugin-single-instance = 2.4.5`；Tauri 相关 crate 锁定为 2.11.5 兼容版本；生产构建必须启用 `custom-protocol` | 已采用（用户要求） | 用户需要托盘确认后台任务并完全退出；同时修复直接 `cargo build --release` 未嵌入前端资源导致主窗口显示“无法访问此页面”的问题（DEF-20261227-01/02） |
 
 ## 工作日志
 
@@ -75,6 +81,59 @@
 - 用户提出后续打包 exe 与托盘图标事项；已写入 [项目计划](02-plan.md) M3、[系统设计](03-design.md) 打包与托盘章节、[开发指南](04-development.md) 打包命令与验证要求，并记录 D-018。
 - 当前所有变更均未执行 Git 写操作，等待用户提交。
 
+### 2026-12-27（数据位置确认与 M0-B 启动）
+
+- 用户确认进入下一阶段，并询问登录态/日志等数据保存位置。
+- 明确数据位置：登录窗口 WebView2 数据在 `%LOCALAPPDATA%\com.holocubic.trae-monitor-login\EBWebView`；主窗口 WebView2 数据在 `%LOCALAPPDATA%\com.holocubic.trae-monitor\EBWebView`；后续配置、SQLite、日志计划放在 `%LOCALAPPDATA%\com.holocubic.trae-monitor\`；均不在 exe 同级目录。已更新设计、开发指南并记录 D-019。
+- 启动 M0-B：HoloCubic 真机拉取验证。
+- 创建 `holocubic-app/package/`：`app.info`、`main.lua`、`main.png`、`info.html`、`config.example.json`、`font/`（Noto Sans CJK 12/16 与 OFL 许可证）。
+- `main.lua` 实现：读取 `config.json`、加载中文字体、单屏展示社区统计/最新话题/活动摘要/个人提醒、定时轮询、退避重试、过期/离线状态、HOME 退出清理；`luaparse` 语法检查通过。
+- 创建 `scripts/m0b-snapshot-server.mjs`：默认监听 `0.0.0.0:17890`，Token 校验、样例快照、LAN 地址打印；本机实测无 Token 返回 401、带 Token 返回 200、`/api/v1/health` 返回 200。
+- 更新 [开发指南](04-development.md) M0-B 部署与验证步骤。
+- 通过设备固件文件 API 在真机 `/sd/apps/trae_monitor/` 创建应用目录并上传全部应用文件、字体与设备 `config.json`；设备端文件列表与大小核对一致。
+- 启动临时快照服务，等待在 Launcher 中重扫并打开应用进行真机验证。
+- 真机验证结果：设备成功打开应用并每 15 秒拉取 `/api/v1/snapshot`，临时服务日志持续返回 200；设备显示的是临时服务内置的样例数据，不是真实论坛数据。M0-B 的“设备拉取/渲染链路”验证通过，离线降级与 HOME 退出等细项待补充确认。
+
+### 2026-12-27（M0-A 便携 release exe）
+
+- 执行 `pnpm --dir collector tauri build --no-bundle` 构建成功，产物 `collector/src-tauri/target/release/collector.exe`（约 5.09 MB）。
+- 复制到 `artifacts/TRAE-Community-Monitor-M0A.exe`（`/artifacts/` 已加入忽略规则）；该 exe 为便携版，不含安装包、托盘与代码签名。
+- 实测 release exe 可正常启动主窗口并打开 TRAE 社区登录窗口；构建后再次确认未执行 Git 写操作。
+
+### 2026-12-27（M1 采集器实现与联调）
+
+- 实现 M1 采集器模块：`config.rs`（`config.toml` 读写/校验/覆盖清单）、`sources/forum_public.rs` 与 `sources/forum_private.rs`（公开接口、登录态接口解析与固定样本）、`activities.rs`（候选发现、去重、分类、日期解析、状态推断、月度统计、覆盖清单）、`normalize.rs`（快照结构、截断、负载预算）、`store.rs`（SQLite 公开快照/来源状态/保留策略）、`state.rs`（内存状态、健康汇总、快照组装）、`scheduler.rs`（来源周期、单飞、退避、Retry-After、活动扫描、登录态循环、清理）、`api.rs`（axum 只读接口与常量时间 Token 校验）、`auth.rs`（登录窗口异步创建、Cookie 读取、个人数据与提醒刷新）、`lib.rs`（Tauri 命令、日志、API 与后台任务启动）。
+- 管理界面更新为 M1 控制台：展示监听地址、局域网模式、Token 是否配置、上次成功、公开/个人来源状态、社区/活动/个人摘要，支持打开登录窗口、检查登录态与刷新状态。
+- 活动规则抽样与修订：初版规则从真实论坛数据得到 79 条候选，抽样发现“板块/类别介绍”“关于大赛初赛专区”“作品集”“结营通过公示”“投稿指南”“订阅模式公告”以及非活动分类的高互动讨论帖等误判；修订为扫描分类与强信号分类分离、搜索分类白名单、更高搜索互动阈值、元信息排除、45 天窗口与日期解析扩展。修订后候选 63 条：`total=63`、`live=6`、`upcoming=0`、`past=57`、`months=10`。边界样本（获奖公示/结果帖、45 天内无结束词的启动帖）保留，可通过 `[[activity_overrides]]` 纠偏。
+- 修复通知归一化：实测 `current_user` 未返回 `unread_private_messages`，改用 `new_personal_messages_notifications_count` 回退；通知类型实测出现 5/19/20，补齐 Discourse 1–34 数字类型映射与通用中文标题，私信标题固定“收到新私信”且不返回链接，避免使用 `data.message`。
+- 测试与静态检查：`cargo test` 45 项全部通过（解析器、活动规则、日期、覆盖、预算、Token、存储、恢复、个人数据清空、mock HTTP 429、API 401/404/405/503）；`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`pnpm --dir collector build` 通过。
+- 构建便携 release exe：`collector/src-tauri/target/release/collector.exe`（约 10 MB），复制为 `artifacts/TRAE-Community-Monitor-M1.exe`（`artifacts/` 已忽略）。
+- 本机配置与设备联调：在 `%LOCALAPPDATA%\com.holocubic.trae-monitor\config.toml` 写入 `lan_enabled=true`、监听 `0.0.0.0:17890` 与 64 字符随机 Token；同步更新设备 `/sd/apps/trae_monitor/config.json` 的 `base_url`、Token、15 秒刷新与 45 秒过期阈值（Token 不记录在文档）。
+- 本机实测：`/api/v1/health` 返回 `status=ok`；无 Token 访问快照返回 401；带 Token 快照 9,566 字节（≤ 12 KB），`schema_version=1`，社区统计为真实数据（主题 101,995、帖子 839,095、用户 168,755、日活 1,410、昨日发帖 670），活动统计 63/6/0/57/10，最新/热门话题与分类正常；`personal.status=ok`，登录用户、信任等级、未读计数、摘要字段（获赞/发赞/发帖/主题/访问天数）与 5 条提醒正常返回，提醒类型包含 `liked_consolidated`、`liked`、`post_approved`。
+- 重启恢复验证：停止并重启采集器后，公开快照立即从 SQLite 恢复，随后登录态验证成功并恢复个人字段；单元测试覆盖“恢复时个人状态为 `disabled`”与“来源失败保留旧数据并标记 stale”。
+- 设备联调：监测 20 秒内设备 `192.168.50.102` 与本机 17890 端口持续建立连接（20/20 次命中），说明设备已按新 Token 拉取真实快照；用户已确认设备端数据更新。
+- 日志位于 `%LOCALAPPDATA%\com.holocubic.trae-monitor\logs\collector.log.YYYY-MM-DD`，检查确认不含 Token/Cookie/通知正文。
+- 已知待人工验证项：设备屏幕显示真实数据、设备离线/恢复与 Token 错误提示、登录态失效后个人区域隐藏、HOME 退出重开、断网 5 分钟恢复。
+- 未执行任何 Git 写操作，等待用户审阅并提交。
+
+### 2026-12-27（M1 修复：前端资源嵌入、托盘与单实例）
+
+- 用户反馈设备数据已更新，但打开采集器主窗口显示“无法访问此页面”，且缺少托盘图标、无法确认后台任务或完全退出。
+- 定位页面问题：此前直接使用 `cargo build --release` 构建，未启用 `custom-protocol`，构建脚本输出含 `cargo:rustc-cfg=dev`，exe 仍加载 `http://localhost:1420`；同时用户重复启动 artifacts 副本导致 17890 端口被旧实例占用（DEF-20261227-01）。
+- 修复构建：`Cargo.toml` 增加 `[features] custom-protocol = ["tauri/custom-protocol"]`，生产构建改用 `pnpm --dir collector tauri build --no-bundle`；Tauri 相关依赖锁定为 `tauri = 2.11.5`、`tauri-build = 2.6.3`、`tauri-plugin-single-instance = 2.4.5`，与 NPM `@tauri-apps/* ~2.11` 对齐。
+- 实现托盘与单实例（D-024）：启用 `tray-icon`，创建托盘图标与菜单（显示主窗口 / 打开社区登录 / 退出）；主窗口关闭默认隐藏到托盘；托盘“退出”设置退出标志后 `app.exit(0)`；接入单实例插件，重复启动唤起已有主窗口。
+- 重新构建 `artifacts/TRAE-Community-Monitor-M1.exe` 并验证：主窗口正常显示“采集器控制台”和“运行正常”；`/api/v1/health` 返回 `ok`，快照约 9.5 KB；任务栏托盘区域可见应用图标（蓝黄环形图标）；关闭主窗口后进程与 API 继续运行；再次启动 exe 时实例数保持 1 且主窗口重新显示。
+- 已清理此前残留的 M0-A/M1 旧实例；用户反馈修复后正常。
+- 未执行任何 Git 写操作，等待用户审阅并提交。
+
+### 2026-12-27（M1 代码与文档整理）
+
+- 精简 `auth.rs` 个人数据刷新逻辑：合并无效会话分支为 `invalid_session_outcome`，简化瞬时错误与摘要字段保留逻辑，移除占位函数。
+- 测试代码整理：`state.rs` 与 `api.rs` 测试改用 `TempDir` 随测试自动清理，避免临时目录泄漏。
+- 文档整理：统一“打包与托盘”章节标题（托盘 M1 已实现、安装包 M3 完善），补充 Cargo 依赖锁定说明，更新缺陷状态与验证项。
+- 最终校验：`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test`（45 项）、`pnpm --dir collector build` 全部通过；文档本地链接与 JSON 示例校验通过。
+- 未执行任何 Git 写操作，等待用户提交。
+
 ## 调研证据
 
 核对日期均为 2026-12-27。数值为当时样本，仅用于证明字段存在。
@@ -105,13 +164,14 @@
 | --- | --- | --- | --- | --- |
 | V-001 | Tauri 2 登录窗口完成论坛登录并异步读取 Cookie | M0 | 已通过（用户人工测试） | 用户测试未发现问题；登录页加载与登录流程正常 |
 | V-002 | 携带 Cookie 调用 `/session/current.json` 与 `/notifications.json` 返回 200 | M0 | 已通过（用户人工测试） | 用户测试未发现问题；脱敏后的字段结构待补充到记录 |
-| V-003 | 重启后登录态保持，清理 Cookie 后可检测失效并清空个人数据 | M0 | 待开始 | — |
-| V-004 | HoloCubic 真机通过 `http.get` 拉取快照并渲染 320×240 页面 | M0 | 待开始 | — |
-| V-005 | 断网、服务停止、Token 错误、非法 JSON 时设备降级正确 | M0/M1 | 待开始 | — |
-| V-006 | 登录态字段与快照 `personal` 契约对齐 | M0/M2 | 待开始 | — |
-| V-007 | 活动候选、分类、状态推断、月份统计规则验证与人工抽样 | M0/M1 | 待开始 | — |
-| V-008 | 通知字段归一化为 `personal.alerts`（标题、类型、时间、链接、已读） | M0/M2 | 待开始 | — |
+| V-003 | 重启后登录态保持，清理 Cookie 后可检测失效并清空个人数据 | M0/M1 | 部分通过（2026-12-27） | 重启后会话保持并恢复个人数据；失效检测/清空个人字段由单元测试与代码路径覆盖，清空 Cookie 的真机人工验证待补 |
+| V-004 | HoloCubic 真机通过 `http.get` 拉取快照并渲染 320×240 页面 | M0/M1 | 已通过（真机拉取） | M0-B 验证样例链路；M1 实测设备持续连接 17890 端口拉取真实快照，用户已确认设备端数据更新 |
+| V-005 | 断网、服务停止、Token 错误、非法 JSON 时设备降级正确 | M0/M1 | 部分通过（2026-12-27） | 401/404/405/503、来源失败保留旧数据、预算截断由本地测试覆盖；设备离线/恢复与 Token 错误提示待人工验证 |
+| V-006 | 登录态字段与快照 `personal` 契约对齐 | M0/M1 | 已通过（2026-12-27） | 本机快照返回 `status/username/trust_level/unread_*/summary/checked_at/alerts`；缺失字段为 `null`，未读私信回退字段生效 |
+| V-007 | 活动候选、分类、状态推断、月份统计规则验证与人工抽样 | M0/M1 | 已通过（2026-12-27） | 基于真实样本完成抽样与规则修订，当前统计 63 活动/6 进行中/0 即将/57 往期/10 个月；规则与边界样本见 03-design 与 D-022 |
+| V-008 | 通知字段归一化为 `personal.alerts`（标题、类型、时间、链接、已读） | M0/M1 | 已通过（2026-12-27） | 类型映射 1–34、未读优先排序、标题截断与私信脱敏有单测覆盖；真实通知数据返回正常 |
 | V-009 | 单屏动态展示的轮播顺序、停留时间、提醒优先级、按键交互 | M2 前布局评审 | 待确认 | — |
+| V-010 | 托盘图标、关闭到托盘、托盘退出与单实例 | M1 | 已通过（2026-12-27） | 托盘图标显示、关闭到托盘后后台继续运行、单实例唤起已验证；用户反馈修复后正常 |
 
 ## 记录模板
 

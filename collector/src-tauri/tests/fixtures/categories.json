@@ -1,0 +1,14 @@
+{
+  "category_list": {
+    "categories": [
+      { "id": 29, "name": "福利活动" },
+      { "id": 44, "name": "官方训练营" },
+      { "id": 4, "name": "官方公告" },
+      {
+        "id": 38,
+        "name": "TRAE AI 创造力大赛",
+        "subcategory_list": [{ "id": 40, "name": "【大赛初赛专区】" }]
+      }
+    ]
+  }
+}

@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>TRAE 社区监控 · M0 登录态验证</title>
+    <title>TRAE 社区监控 · 采集器</title>
     <link rel="stylesheet" href="/src/styles.css" />
     <script type="module" src="/src/main.ts" defer></script>
   </head>
@@ -12,12 +12,11 @@
     <main class="app">
       <header class="hero">
         <div class="hero-copy">
-          <span class="eyebrow">HOLOCUBIC TRAE MONITOR · M0-A</span>
-          <h1>登录态验证原型</h1>
+          <span class="eyebrow">HOLOCUBIC TRAE MONITOR · M1</span>
+          <h1>采集器控制台</h1>
           <p>
-            在系统 WebView 中登录 TRAE 社区，然后由 Rust 读取论坛 Cookie 并调用
-            <code>/session/current.json</code> 与 <code>/notifications.json</code>。
-            Cookie 内容不会显示在界面或日志中。
+            采集 TRAE 社区公开数据与活动统计，向 HoloCubic 提供只读快照。登录社区后由 Rust
+            读取会话并采集个人提醒；Cookie 与 Token 不会显示在界面或日志中，个人数据仅保存在内存。
           </p>
         </div>
         <div class="hero-mark" aria-hidden="true">
@@ -29,38 +28,38 @@
       <section class="grid">
         <article class="card status-card">
           <div class="card-head">
-            <h2>登录态</h2>
-            <span id="status-pill" class="pill idle">未检测</span>
+            <h2>采集器状态</h2>
+            <span id="collector-pill" class="pill idle">等待采集</span>
           </div>
 
           <dl class="metrics">
             <div>
-              <dt>用户名</dt>
-              <dd id="username">—</dd>
+              <dt>监听地址</dt>
+              <dd id="listen-addr">—</dd>
             </div>
             <div>
-              <dt>信任等级</dt>
-              <dd id="trust-level">—</dd>
+              <dt>局域网模式</dt>
+              <dd id="lan-mode">—</dd>
             </div>
             <div>
-              <dt>未读通知</dt>
-              <dd id="unread-notifications">—</dd>
+              <dt>设备 Token</dt>
+              <dd id="token-state">—</dd>
             </div>
             <div>
-              <dt>未读私信</dt>
-              <dd id="unread-private-messages">—</dd>
+              <dt>上次成功</dt>
+              <dd id="last-success">—</dd>
             </div>
             <div>
-              <dt>论坛 Cookie</dt>
-              <dd id="cookie-count">—</dd>
+              <dt>公开来源</dt>
+              <dd id="public-source">—</dd>
             </div>
             <div>
-              <dt>接口状态</dt>
-              <dd id="api-status">—</dd>
+              <dt>个人来源</dt>
+              <dd id="private-source">—</dd>
             </div>
           </dl>
 
-          <p id="summary" class="summary">点击“检查登录态”开始验证。</p>
+          <p id="summary" class="summary">正在读取采集器状态…</p>
 
           <div class="actions">
             <button id="open-login" class="btn primary" type="button">
@@ -69,15 +68,44 @@
             <button id="check-session" class="btn" type="button">
               检查登录态
             </button>
+            <button id="refresh-status" class="btn" type="button">
+              刷新状态
+            </button>
           </div>
         </article>
 
         <article class="card result-card">
           <div class="card-head">
-            <h2>验证结果</h2>
-            <span class="hint">脱敏 JSON</span>
+            <h2>社区与个人摘要</h2>
+            <span class="hint">实时状态</span>
           </div>
-          <pre id="result" class="result">尚未检测</pre>
+          <dl class="metrics">
+            <div>
+              <dt>主题 / 帖子</dt>
+              <dd id="community-topics">—</dd>
+            </div>
+            <div>
+              <dt>日活 / 昨日发帖</dt>
+              <dd id="community-active">—</dd>
+            </div>
+            <div>
+              <dt>活动 总数 / 进行中</dt>
+              <dd id="activity-live">—</dd>
+            </div>
+            <div>
+              <dt>活动 往期 / 月份</dt>
+              <dd id="activity-past">—</dd>
+            </div>
+            <div>
+              <dt>个人状态</dt>
+              <dd id="personal-status">—</dd>
+            </div>
+            <div>
+              <dt>未读通知 / 私信</dt>
+              <dd id="personal-unread">—</dd>
+            </div>
+          </dl>
+          <pre id="result" class="result">尚未读取状态</pre>
         </article>
       </section>
 

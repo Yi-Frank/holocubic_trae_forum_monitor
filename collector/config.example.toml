@@ -1,0 +1,55 @@
+# HoloCubic TRAE 社区监控采集器配置示例
+# 复制到 %LOCALAPPDATA%\com.holocubic.trae-monitor\config.toml 后按需修改。
+# 不要提交真实配置、Token 或 Cookie。
+
+# 默认只监听本机；需要 HoloCubic 访问时再开启局域网模式
+bind = "127.0.0.1"
+port = 17890
+lan_enabled = false
+
+# 开启 lan_enabled 后必须设置，且至少 32 个字符（建议 32 字节随机值的十六进制表示）
+# 生成示例（PowerShell）：[Convert]::ToHexString((1..32 | ForEach-Object { Get-Random -Max 256 }))
+device_token = ""
+
+# 采集周期（秒）
+forum_public_sec = 60
+forum_private_sec = 60
+
+# 活动候选发现规则（仅访问论坛公开接口，不访问第三方看板）
+activity_scan_sec = 1800
+# 扫描的活动相关分类：福利活动 29、官方训练营 44、官方公告 4
+activity_categories = [29, 44, 4]
+# 直接视为活动候选的“强信号”分类；其余扫描分类需标题命中活动关键词才纳入
+activity_strong_categories = [29]
+# 关键词搜索结果仅在这些官方/活动相关分类中按高互动纳入
+activity_search_categories = [4, 6, 29, 35, 37, 38, 43, 44, 45]
+# 活动关键词（标题或标签命中）
+activity_keywords = [
+  "活动",
+  "大赛",
+  "挑战赛",
+  "创作赛",
+  "训练营",
+  "有奖",
+  "福利",
+  "征集",
+  "嘉年华",
+  "赢",
+  "送",
+  "抽奖",
+  "奖品",
+  "奖励",
+]
+# 最终纳入统计的活动候选上限（置顶、最新优先）
+activity_max_topics = 100
+# 无日期区间且无结束/进行中关键词时，创建时间超过该天数视为往期
+activity_live_window_days = 45
+
+# 本地纠偏覆盖清单（可选）。include = false 排除；include = true 强制纳入；
+# status 可选 live / upcoming / past；start / end 为 YYYY-MM-DD。
+# [[activity_overrides]]
+# topic_id = 12345
+# include = false
+# status = "past"
+# start = "2026-12-01"
+# end = "2026-12-31"

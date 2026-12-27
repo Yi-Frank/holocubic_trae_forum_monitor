@@ -1,0 +1,10 @@
+{
+  "current_user": {
+    "id": 900001,
+    "username": "demo_user",
+    "name": "Demo User",
+    "trust_level": 3,
+    "unread_notifications": 2,
+    "unread_private_messages": 1
+  }
+}

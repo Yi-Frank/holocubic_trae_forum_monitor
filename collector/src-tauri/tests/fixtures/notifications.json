@@ -1,0 +1,54 @@
+{
+  "notifications": [
+    {
+      "id": 101,
+      "notification_type": 2,
+      "read": false,
+      "created_at": "2026-12-27T11:30:00.000Z",
+      "topic_id": 616776,
+      "data": {
+        "topic_title": "TRAE 2026 年终回顾「在一起又一年」社区嘉年华｜晒报告、分享故事、社媒打卡，千份好礼等你拿"
+      }
+    },
+    {
+      "id": 102,
+      "notification_type": "mentioned",
+      "read": false,
+      "created_at": "2026-12-27T12:00:00.000Z",
+      "topic_id": 123,
+      "data": { "topic_title": "有人提到了你" }
+    },
+    {
+      "id": 103,
+      "notification_type": 6,
+      "read": false,
+      "created_at": "2026-12-27T12:10:00.000Z",
+      "topic_id": 999,
+      "data": { "message": "私信正文不应出现在提醒标题中" }
+    },
+    {
+      "id": 104,
+      "notification_type": 5,
+      "read": true,
+      "created_at": "2026-12-26T10:00:00.000Z",
+      "topic_id": 200,
+      "data": { "topic_title": "点赞提醒" }
+    },
+    {
+      "id": 105,
+      "notification_type": "quoted",
+      "read": false,
+      "created_at": "2026-12-27T09:00:00.000Z",
+      "topic_id": 300,
+      "data": { "fancy_title": "引用提醒" }
+    },
+    {
+      "id": 106,
+      "notification_type": 2,
+      "read": true,
+      "created_at": "2026-12-25T10:00:00.000Z",
+      "topic_id": 400,
+      "data": { "topic_title": "旧提醒" }
+    }
+  ]
+}
