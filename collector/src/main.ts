@@ -15,6 +15,8 @@ type DashboardPersonal = {
   trustLevel: number | null;
   unreadNotifications: number | null;
   unreadPrivateMessages: number | null;
+  points: number | null;
+  todayPoints: number | null;
   likesReceived: number | null;
   likesGiven: number | null;
   postCount: number | null;
@@ -97,6 +99,7 @@ const activityLiveEl = $<HTMLElement>("#activity-live");
 const activityPastEl = $<HTMLElement>("#activity-past");
 const personalStatusEl = $<HTMLElement>("#personal-status");
 const personalUnreadEl = $<HTMLElement>("#personal-unread");
+const personalPointsEl = $<HTMLElement>("#personal-points");
 const resultEl = $<HTMLPreElement>("#result");
 const logEl = $<HTMLDivElement>("#log");
 const openLoginBtn = $<HTMLButtonElement>("#open-login");
@@ -229,6 +232,9 @@ function renderDashboard(status: DashboardStatus) {
   }`;
   personalUnreadEl.textContent = `${formatValue(status.personal.unreadNotifications)} / ${formatValue(
     status.personal.unreadPrivateMessages,
+  )}`;
+  personalPointsEl.textContent = `${formatValue(status.personal.points)} / ${formatValue(
+    status.personal.todayPoints,
   )}`;
   resultEl.textContent = JSON.stringify(status, null, 2);
 }

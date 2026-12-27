@@ -1,14 +1,15 @@
 # 开发指南
 
-> 状态：已确认（范围）；M1 采集器核心已实现，布局细节待评审  
+> 状态：已确认（范围）；M0/M1/M2 已完成，M3 未开始  
 > 更新日期：2026-12-27
 
 ## 当前仓库状态
 
-- M1 采集器已在 `collector/` 实现：配置、公开数据源、活动识别统计、SQLite 公开快照、调度与退避、本地只读 API（Token 校验）、登录态个人数据与提醒；运行说明见 [collector/README.md](../collector/README.md)。
+- M1 已完成：采集器已在 `collector/` 实现配置、公开数据源、活动识别统计、SQLite 公开快照、调度与退避、本地只读 API（Token 校验）、登录态个人数据与提醒；运行说明见 [collector/README.md](../collector/README.md)。
+- M2 已完成（用户真机确认）：登录窗口、个人数据、提醒、管理界面与安全自查基础已在 M1 落地；本轮补充个人点数采集（`/leaderboard/1.json` 与 `?period=daily` → `personal.points`/`personal.today_points`）与 HoloCubic 固定单屏布局（3 秒逐条滚动、10 秒 tips、左右分栏、非 0 红色、失效左右结构占位、数字紧凑表示、按真实字宽排版）；设计见 [系统设计](03-design.md#页面与信息架构2026-12-27-已确认)。展示配置项留到 M3。
 - M0-A 登录窗口与 Cookie 读取逻辑保留并整合进 M1；M0-B 的 `holocubic-app/package/` 与 `scripts/m0b-snapshot-server.mjs` 保留，其中临时快照服务仅用于 M0-B 样例验证，不再用于 M1 联调。
-- 设备端 M0-B 静态单屏应用与 M1 快照契约兼容，无需改代码即可显示真实公开数据与个人状态。
-- 最新便携 release exe：`artifacts/TRAE-Community-Monitor-M1.exe`（`artifacts/` 被忽略，不提交）。
+- 设备端已按 M2 固定单屏布局重构并上传到设备 `/sd/apps/trae_monitor/`（`config.json` 未覆盖），用户已确认真机显示正常。
+- 最新便携 release exe：`artifacts/TRAE-Community-Monitor-M2.exe`（约 9.8 MB；`artifacts/` 被忽略，不提交）；M1 与 M0-A exe 保留在 `artifacts/`。
 
 ## M0-B 设备拉取验证
 
@@ -44,7 +45,7 @@ curl.exe -sS -H "X-Device-Token: m0b-local-token" -o NUL -w "%{http_code}`n" htt
 
 `config.json` 属于本机配置，不提交到仓库；仓库只保留 `config.example.json`。
 
-### 3. 预期效果与人工验证项
+### 3. 预期效果与人工验证项（M0-B 原型）
 
 - 单屏显示：顶部“TRAE 社区监控”和“● 在线”；社区统计（主题/帖子/日活）；最新话题标题与分类/回复/浏览；活动摘要；个人提醒（未读/私信与一条提醒）；底部刷新提示。
 - 停止临时服务：设备保留旧数据，状态变为“已过期”或“离线”，并按 15 → 30 → 60 秒退避重试。
@@ -78,7 +79,7 @@ device_token = "<至少 32 个字符的随机值>"
 ### 2. 构建与测试
 
 ```pwsh
-# Rust 格式、静态检查与 45 项单元/集成测试
+# Rust 格式、静态检查与 47 项单元/集成测试
 cargo fmt --manifest-path collector/src-tauri/Cargo.toml --all -- --check
 cargo clippy --manifest-path collector/src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo test --manifest-path collector/src-tauri/Cargo.toml
@@ -101,7 +102,7 @@ cargo build --manifest-path collector/src-tauri/Cargo.toml --release --features 
 
 ### 3. 运行与接口验证
 
-直接运行 `collector/src-tauri/target/release/collector.exe`（或 `artifacts/TRAE-Community-Monitor-M1.exe`）。日志位于 `%LOCALAPPDATA%\com.holocubic.trae-monitor\logs\collector.log.YYYY-MM-DD`，SQLite 位于同目录 `collector.db`。
+直接运行 `collector/src-tauri/target/release/collector.exe`（或 `artifacts/TRAE-Community-Monitor-M2.exe`）。日志位于 `%LOCALAPPDATA%\com.holocubic.trae-monitor\logs\collector.log.YYYY-MM-DD`，SQLite 位于同目录 `collector.db`。
 
 ```pwsh
 # 读取本机配置中的 Token（不打印到日志）
@@ -119,7 +120,7 @@ curl.exe -sS -H "X-Device-Token: $token" http://127.0.0.1:17890/api/v1/snapshot
 
 - 首次启动后约 10–20 秒内完成公开数据与活动扫描；`/api/v1/snapshot` 返回 `schema_version=1`，负载 ≤ 12 KB。
 - 停止采集器后重新启动：先从 SQLite 恢复公开快照（`personal.status="disabled"`），登录态验证成功后才返回个人字段与提醒。
-- 未登录时 `personal.status="disabled"`；登录后为 `ok` 并包含用户名、信任等级、未读计数、摘要字段与最多 5 条提醒；会话失效时变为 `expired` 且个人字段为 `null`、`alerts` 为空数组。
+- 未登录时 `personal.status="disabled"`；登录后为 `ok` 并包含用户名、信任等级、未读计数、点数（`points`/`today_points`）、摘要字段与最多 5 条提醒；会话失效时变为 `expired` 且个人字段为 `null`、`alerts` 为空数组。
 - 设备端每 15/60 秒拉取 `/api/v1/snapshot`；设备配置的 Token 与采集器一致时应显示真实社区统计、最新话题、活动摘要和个人提醒。个人数据仅保存在采集器内存中，不写入 SQLite 或设备。
 
 ### 4. 托盘、后台运行与退出
@@ -291,18 +292,12 @@ activity_live_window_days = 45
   "base_url": "http://192.168.1.10:17890",
   "device_token": "<与采集器一致的 Token>",
   "refresh_sec": 60,
-  "stale_after_sec": 180,
-  "display": {
-    "mode": "single_screen_cycle",
-    "rotation_sec": 8,
-    "sections": ["overview", "activities", "personal_alerts"]
-  }
+  "stale_after_sec": 180
 }
 ```
 
-- v1 只实现 `display.mode = "single_screen_cycle"`：在 320×240 单屏内动态展示总览、活动、个人提醒。
-- `display` 的具体字段名、默认值、轮播顺序与按键交互以布局评审结果为准；评审后同步更新本示例和 [系统设计](03-design.md)。
-- 未知 `display.mode` 回退到默认单屏布局并提示配置错误。
+- v1 固定单屏布局（M2 已实现）：320×240 同屏固定三行（单行统计、最新话题/活动（仅进行中）左右分栏逐条滚动 3 秒/条、个人点数/未读私信分栏），不显示顶部标题行，状态标签悬浮右下角，底部 tips 轮播 10 秒/条；详见 [系统设计](03-design.md#页面与信息架构2026-12-27-已确认)。
+- M2 不读取 `display` 配置；展示配置项（滚动节奏、条目数、区块开关等）在 M3 为默认单屏布局增加，不做整页替换/多布局切换；原 `rotation_sec`、`sections` 候选字段已作废。
 
 ## 常用命令
 
@@ -345,6 +340,7 @@ curl.exe -H "X-Device-Token: <token>" http://127.0.0.1:17890/api/v1/snapshot
 
 - M1 已构建便携 release exe：`collector/src-tauri/target/release/collector.exe`（约 10 MB），并复制到 `artifacts/TRAE-Community-Monitor-M1.exe`（`artifacts/` 被忽略，不提交）。
 - M1 已实现托盘图标、托盘菜单、关闭到托盘与单实例（见 [系统设计](03-design.md#托盘图标与后台常驻m1-已实现) 与 D-024）；当前便携 exe 仍不含安装包、未签名，`tauri.conf.json` 的 `bundle.targets` 仍为 `"all"`，正式安装包与 CSP 加固在 M3 实现。
+- M3 引导安装程序流程：Windows 安装采集器 → 引导连接 HoloCubic → 推送应用与设备配置 → 引导重启设备并启动应用 → 启动采集器；设计与失败路径见 [系统设计](03-design.md#引导安装程序m3)，细节 Q-011 在 M3 开工前确认。
 - 打包后验证 exe 图标、安装包图标、托盘图标来自同一套 `src-tauri/icons/` 资源；HoloCubic 的 `main.png` 单独维护。
 - 托盘“退出”必须真正停止调度器、本地 HTTP 服务并释放 WebView；关闭主窗口默认只隐藏到托盘。
 - M0-A 的 `app.security.csp` 为 `null`，仅用于开发调试；M3 发布前按设计文档加固。
@@ -380,9 +376,11 @@ curl.exe -H "X-Device-Token: <token>" http://127.0.0.1:17890/api/v1/snapshot
 
 - 不污染全局命名空间；模块用局部表组织。
 - 使用 `app.current().entry` 推导安装目录；资源使用包内相对路径，LVGL 路径按官方规则把 `/sd/` 映射为 `S:/`。
-- 展示布局由 `display` 配置驱动；v1 只实现 `single_screen_cycle`，不在页面逻辑中写死多页切换。
+- 展示布局由 `display` 配置驱动；v1 只实现首版单屏布局，不在页面逻辑中写死多页切换。
 - 网络请求异步执行，同一时刻最多一个在途请求；回调先检查退出标志。
-- 退出时注销所有定时器（轮询与轮播）、调用 `key.off()`；真机验证 HOME 退出后重新打开无残留回调。
+- 退出时注销所有定时器（轮询、区块滚动 3 秒/条、tips 轮播 10 秒/条）、调用 `key.off()`；真机验证 HOME 退出后重新打开无残留回调。
+- 最新话题、活动与 tips 的当前索引保存在内存状态中；快照刷新只更新数据并收敛索引，不得重置为 0；列表为空时显示“暂无数据”。
+- 设备端 Lua 环境不保证提供 `utf8` 库：字符串拆分按 UTF-8 首字节手动解码；标题换行与元信息截断按 `zh_cn_12.bin` 真实字宽估算（CJK 12px、ASCII 约 7px、行高 16px），不要按字符数估算。
 - JSON 解析用 `pcall` 包裹；字段缺失时使用默认值，不直接索引可能为 `nil` 的嵌套表。
 - 标题与提醒文本在渲染前截断，避免超出 320×240 单屏布局。
 - 不在设备端保存论坛账号、密码或 Cookie。
@@ -411,6 +409,7 @@ curl.exe -i -H "X-Device-Token: <token>" http://127.0.0.1:17890/api/v1/snapshot
 - 模拟来源失败：临时断网、修改错误 URL、返回非法 JSON 的 mock 服务；确认设备仍拿到旧公开快照且 `health.stale=true`。
 - 登录态调试：先在 Tauri 登录窗口确认页面已登录，再检查 Rust 侧认证状态；不要打印 Cookie 原文。确认个人字段在会话失效后清空、`personal.alerts` 为空。
 - 活动统计调试：输出候选来源、去重数量、分类结果、状态推断和月度统计；用人工抽样核对误判，不请求第三方看板。
+- 点数调试：登录态访问 `/leaderboard/1.json`（个人点数）与 `/leaderboard/1.json?period=daily`（今日点数）；匿名访问时 `personal` 为空对象，`users[]` 仍含 `username`/`total_score`/`position`。日志不记录 Cookie 或完整响应体。
 
 ### HoloCubic
 
@@ -422,7 +421,7 @@ curl.exe -i -H "X-Device-Token: <token>" http://127.0.0.1:17890/api/v1/snapshot
   2. `config.json` 是否存在、Token 是否一致、`display` 是否合法；
   3. 采集器是否开启局域网模式并监听正确网卡；
   4. 快照是否超过大小预算或字段不符合契约；
-  5. 按 HOME 退出再进入，确认轮询/轮播定时器和请求回调已重置。
+  5. 按 HOME 退出再进入，确认轮询/滚动定时器和请求回调已重置。
 
 ## 测试要求
 
@@ -445,12 +444,13 @@ pnpm --dir collector build
 真机回归清单（每次涉及设备端或接口契约的变更执行）：
 
 - [ ] 首次启动、未配置引导、配置正确后恢复
-- [ ] 单屏动态展示正常，总览/活动/个人提醒按配置轮播
-- [ ] 提醒优先级与状态栏提醒标记符合布局评审结论
+- [ ] 单屏布局正常：无顶部标题行、右下角状态标签、单行 `主题/帖子 xxx/xxx` 与日活（标签与数值有间距、字号/颜色有区分、数字紧凑显示 k/m）、最新话题/活动左右分栏逐条滚动（3 秒/条，快照刷新不重置索引，标题按真实字宽最多四行且占满内容区、英文单词不拆、不超出卡片，元信息完整显示分类/浏览）、活动仅展示进行中、个人点数/未读私信分栏、底部 tips 轮播（10 秒/条）
+- [ ] 未读通知/未读私信非 0 时红色显示，为 0 时常规颜色；不显示最新提醒/回复话题
+- [ ] 个人点数与今日点数与论坛排行榜一致；缺失或请求失败显示 `--`；未登录/失效保留左右结构（左侧 `--`，右侧引导）且不显示旧数据
 - [ ] 采集器停止/恢复后的离线与自动恢复
 - [ ] Token 错误提示
 - [ ] 快照过期提示与旧公开数据保留
-- [ ] 登录态失效后个人提醒区域隐藏旧数据并提示重新登录
+- [ ] 登录态失效后个人区域隐藏旧数据并提示重新登录
 - [ ] HOME 退出后重新打开无残留定时器/回调
 - [ ] 断网 5 分钟后恢复（M1 验收）
 
@@ -463,6 +463,7 @@ pnpm --dir collector build
 - [ ] 无真实 Token/Cookie 进入安装包或仓库
 - [ ] 默认监听 `127.0.0.1`；局域网模式需要显式开启
 - [ ] 安装包在干净 Windows 环境可启动并按文档完成登录/配置
+- [ ] 引导安装程序在干净 Windows 环境完成“安装 → 连接设备 → 推送应用与配置 → 重启设备并启动应用 → 启动采集器”全流程，失败路径有明确提示
 - [ ] 登录态、个人数据与消息提醒验收通过
 - [ ] 活动统计只来自论坛公开接口，配置与代码中无第三方看板请求
 - [ ] 已知 S1/S2 缺陷全部关闭
@@ -474,6 +475,7 @@ pnpm --dir collector build
 - [ ] 包根目录包含 `info.html` 与原始 `main.png`，`icon = main.png`
 - [ ] 多语言名称/描述/界面无缺字或截断，未知语言有回退
 - [ ] 真机 HOME 退出与重新打开正常
-- [ ] 单屏动态展示、配置校验与回退正常
+- [ ] 单屏布局、配置校验与回退正常；个人点数与非 0 未读红色展示正常
+- [ ] 经 Windows 引导安装程序推送并重启设备后可正常打开应用并拉取快照
 - [ ] `info.html` 写明配置方法、按键、退出方式、数据来源（forum.trae.cn）
 - [ ] 换一个安装目录名启动仍可加载模块、图片和配置

@@ -1,0 +1,24 @@
+{
+  "personal": {
+    "position": 42,
+    "user": {
+      "id": 10001,
+      "username": "demo_user",
+      "total_score": 12345
+    }
+  },
+  "users": [
+    {
+      "id": 8586,
+      "username": "TRAE问答小助手",
+      "total_score": 47171,
+      "position": 1
+    },
+    {
+      "id": 10001,
+      "username": "demo_user",
+      "total_score": 12345,
+      "position": 42
+    }
+  ]
+}

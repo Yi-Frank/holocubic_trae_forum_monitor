@@ -1,0 +1,18 @@
+{
+  "personal": {
+    "position": 18,
+    "user": {
+      "id": 10001,
+      "username": "demo_user",
+      "total_score": 120
+    }
+  },
+  "users": [
+    {
+      "id": 21,
+      "username": "汤圆",
+      "total_score": 521,
+      "position": 1
+    }
+  ]
+}

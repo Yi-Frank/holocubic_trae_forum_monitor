@@ -159,6 +159,10 @@ pub struct Personal {
     pub trust_level: Option<u64>,
     pub unread_notifications: Option<u64>,
     pub unread_private_messages: Option<u64>,
+    #[serde(default)]
+    pub points: Option<u64>,
+    #[serde(default)]
+    pub today_points: Option<u64>,
     pub likes_received: Option<u64>,
     pub likes_given: Option<u64>,
     pub post_count: Option<u64>,
@@ -182,6 +186,8 @@ impl Personal {
             trust_level: None,
             unread_notifications: None,
             unread_private_messages: None,
+            points: None,
+            today_points: None,
             likes_received: None,
             likes_given: None,
             post_count: None,
@@ -509,6 +515,8 @@ mod tests {
                 status: PersonalStatus::Ok,
                 username: Some("demo_user".to_string()),
                 unread_notifications: Some(2),
+                points: Some(12345),
+                today_points: Some(120),
                 checked_at: Some("2026-12-27T00:00:00Z".to_string()),
                 alerts: vec![Alert {
                     id: Some(1),
@@ -555,6 +563,8 @@ mod tests {
         let public = snapshot.public_only();
         assert_eq!(public.personal.status, PersonalStatus::Disabled);
         assert!(public.personal.username.is_none());
+        assert!(public.personal.points.is_none());
+        assert!(public.personal.today_points.is_none());
         assert!(public.personal.alerts.is_empty());
         assert_eq!(public.health.sources.forum_private, SourceStatus::Disabled);
         assert!(public.health.errors.is_empty());

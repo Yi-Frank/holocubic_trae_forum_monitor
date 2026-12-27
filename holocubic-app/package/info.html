@@ -31,18 +31,18 @@
     <div>
       <h1>TRAE 社区监控</h1>
       <div class="sub">HoloCubic TRAE 社区数据展示应用</div>
-      <span class="tag">M0-B 设备拉取验证原型</span>
+      <span class="tag">M2 固定单屏布局</span>
     </div>
   </header>
 
   <section>
     <h2>当前功能</h2>
     <ul>
-      <li>展示社区统计（主题数、帖子数、日活）。</li>
-      <li>展示最新话题标题、分类、回复数与浏览数。</li>
-      <li>展示活动摘要（进行中、往期、本月场次）。</li>
-      <li>展示个人提醒（未读通知、未读私信、最近一条提醒）。</li>
-      <li>定时拉取本地采集器快照；请求失败时保留旧数据并标记“已过期/离线”。</li>
+      <li>单行展示社区统计：主题/帖子与日活（标签与数值有间距、字号与颜色区分）；所有数字采用紧凑表示（如 102023 → 102k）。</li>
+      <li>最新话题与活动左右分栏，逐条定时滚动（3 秒/条），数据刷新不重置当前条目；活动仅展示进行中内容；标题按真实字宽最多四行并尽量填满内容区；元信息显示分类/浏览（活动含截止日）。</li>
+      <li>个人区域左右分栏：左侧个人点数与今日点数，右侧未读通知/未读私信（非 0 为红色）。</li>
+      <li>右下角悬浮状态标签（正常/已过期/离线），底部 tips 轮播（10 秒/条）。</li>
+      <li>定时拉取本地采集器快照；请求失败时保留旧数据并标记“已过期/离线”；未登录/失效时保留左右结构并显示引导。</li>
     </ul>
   </section>
 
@@ -51,14 +51,14 @@
     <p>将包内 <code>config.example.json</code> 复制为设备上的 <code>/sd/apps/trae_monitor/config.json</code>，然后填写电脑采集器地址与 Token：</p>
     <pre>{
   "base_url": "http://192.168.1.10:17890",
-  "device_token": "m0b-local-token",
-  "refresh_sec": 15,
-  "stale_after_sec": 45
+  "device_token": "replace-with-collector-token",
+  "refresh_sec": 60,
+  "stale_after_sec": 180
 }</pre>
     <ul>
       <li><code>base_url</code>：电脑的局域网 IP 与端口，不要以 <code>/</code> 结尾。</li>
-      <li><code>device_token</code>：需与采集器/临时快照服务的 Token 一致。</li>
-      <li>M0-B 可使用仓库中的 <code>scripts/m0b-snapshot-server.mjs</code> 临时服务进行真机验证。</li>
+      <li><code>device_token</code>：需与采集器 <code>config.toml</code> 中的 <code>device_token</code> 一致。</li>
+      <li>当前版本固定单屏布局，不读取 <code>display</code> 配置；展示配置项在后续版本提供。</li>
     </ul>
   </section>
 
@@ -66,14 +66,13 @@
     <h2>按键与退出</h2>
     <ul>
       <li><code>HOME</code> 短按退出应用并返回启动器。</li>
-      <li>M0-B 为单屏静态展示，暂不提供切页或手动刷新按键。</li>
+      <li>v1 不提供切页或手动刷新按键。</li>
     </ul>
   </section>
 
   <section>
     <h2>数据来源说明</h2>
-    <p class="warn">M0-B 原型使用本地临时快照服务提供的样例数据，仅用于验证设备拉取、解析与渲染，不代表实时论坛数据。</p>
-    <p class="muted">正式版本由本地采集器从 <code>forum.trae.cn</code> 获取公开数据与登录态个人数据；设备端不保存账号密码或 Cookie。</p>
+    <p class="muted">数据来自本地采集器从 <code>forum.trae.cn</code> 获取的公开数据与登录态个人数据；设备端不保存账号密码或 Cookie，个人数据仅由采集器内存提供。</p>
     <p class="muted">中文字体使用 Noto Sans CJK（SIL Open Font License 1.1），许可证见包内 <code>font/OFL-NotoSansCJK.txt</code>。</p>
   </section>
 </main>

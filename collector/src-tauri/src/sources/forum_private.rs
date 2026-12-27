@@ -85,6 +85,22 @@ impl ForumPrivateClient {
         parse_user_trust_level(&value)
     }
 
+    /// 读取排行榜中当前用户的点数；`period = Some("daily")` 为今日点数。
+    /// 点数属于个人数据，失败时返回 None，不判定会话失效。
+    pub async fn fetch_leaderboard_score(
+        &self,
+        cookie: &str,
+        period: Option<&str>,
+        username: Option<&str>,
+    ) -> Option<u64> {
+        let url = match period {
+            Some(period) => format!("{}/leaderboard/1.json?period={period}", self.base_url),
+            None => format!("{}/leaderboard/1.json", self.base_url),
+        };
+        let value = get_json(&self.client, &url, Some(cookie)).await.ok()?;
+        parse_leaderboard_score(&value, username)
+    }
+
     fn user_url(&self, tail: &[&str]) -> Option<String> {
         let mut url = reqwest::Url::parse(&self.base_url).ok()?;
         {
@@ -146,6 +162,39 @@ pub fn parse_user_summary(value: &Value) -> Option<UserSummary> {
 
 pub fn parse_user_trust_level(value: &Value) -> Option<u64> {
     value.pointer("/user/trust_level").and_then(Value::as_u64)
+}
+
+/// 从排行榜响应中提取当前用户点数。
+/// 登录态下优先读取 `personal.user.total_score`；缺失时按用户名在 `users[]` 中匹配。
+pub fn parse_leaderboard_score(value: &Value, username: Option<&str>) -> Option<u64> {
+    if let Some(score) = value
+        .pointer("/personal/user/total_score")
+        .and_then(Value::as_u64)
+    {
+        return Some(score);
+    }
+    if let Some(score) = value
+        .pointer("/personal/total_score")
+        .and_then(Value::as_u64)
+    {
+        return Some(score);
+    }
+    let username = username?.trim();
+    if username.is_empty() {
+        return None;
+    }
+    value
+        .get("users")
+        .and_then(Value::as_array)?
+        .iter()
+        .find_map(|item| {
+            let name = item.get("username").and_then(Value::as_str)?;
+            if name.eq_ignore_ascii_case(username) {
+                item.get("total_score").and_then(Value::as_u64)
+            } else {
+                None
+            }
+        })
 }
 
 pub fn parse_notifications(value: &Value) -> Vec<Alert> {
@@ -325,6 +374,14 @@ mod tests {
         env!("CARGO_MANIFEST_DIR"),
         "/tests/fixtures/user_summary.json"
     ));
+    const LEADERBOARD_ALL: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/leaderboard_all.json"
+    ));
+    const LEADERBOARD_DAILY: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/leaderboard_daily.json"
+    ));
 
     #[test]
     fn parses_session_current_user() {
@@ -351,6 +408,34 @@ mod tests {
         assert_eq!(summary.post_count, Some(1612));
         assert_eq!(summary.topic_count, Some(188));
         assert_eq!(summary.days_visited, Some(286));
+    }
+
+    #[test]
+    fn parses_leaderboard_personal_score() {
+        let all: Value = serde_json::from_str(LEADERBOARD_ALL).unwrap();
+        assert_eq!(
+            parse_leaderboard_score(&all, Some("demo_user")),
+            Some(12345)
+        );
+        let daily: Value = serde_json::from_str(LEADERBOARD_DAILY).unwrap();
+        assert_eq!(
+            parse_leaderboard_score(&daily, Some("demo_user")),
+            Some(120)
+        );
+    }
+
+    #[test]
+    fn falls_back_to_users_for_leaderboard_score() {
+        let value = serde_json::json!({
+            "personal": {},
+            "users": [
+                { "username": "Demo_User", "total_score": 99, "position": 3 },
+                { "username": "other", "total_score": 1, "position": 4 }
+            ]
+        });
+        assert_eq!(parse_leaderboard_score(&value, Some("demo_user")), Some(99));
+        assert_eq!(parse_leaderboard_score(&value, Some("missing")), None);
+        assert_eq!(parse_leaderboard_score(&value, None), None);
     }
 
     #[test]
@@ -439,12 +524,24 @@ mod tests {
     #[tokio::test]
     async fn fetches_private_endpoints_from_mock_server() {
         use axum::Router;
+        use axum::extract::Query;
         use axum::routing::get;
+        use std::collections::HashMap;
 
         let app = Router::new()
             .route("/session/current.json", get(|| async { SESSION }))
             .route("/notifications.json", get(|| async { NOTIFICATIONS }))
-            .route("/u/demo_user/summary.json", get(|| async { SUMMARY }));
+            .route("/u/demo_user/summary.json", get(|| async { SUMMARY }))
+            .route(
+                "/leaderboard/1.json",
+                get(|Query(params): Query<HashMap<String, String>>| async move {
+                    if params.get("period").map(String::as_str) == Some("daily") {
+                        LEADERBOARD_DAILY
+                    } else {
+                        LEADERBOARD_ALL
+                    }
+                }),
+            );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move {
@@ -459,5 +556,17 @@ mod tests {
         assert_eq!(alerts.len(), 5);
         let summary = client.fetch_user_summary("demo_user", "a=b").await.unwrap();
         assert_eq!(summary.post_count, Some(1612));
+        assert_eq!(
+            client
+                .fetch_leaderboard_score("a=b", None, Some("demo_user"))
+                .await,
+            Some(12345)
+        );
+        assert_eq!(
+            client
+                .fetch_leaderboard_score("a=b", Some("daily"), Some("demo_user"))
+                .await,
+            Some(120)
+        );
     }
 }

@@ -16,7 +16,7 @@
           <h1>采集器控制台</h1>
           <p>
             采集 TRAE 社区公开数据与活动统计，向 HoloCubic 提供只读快照。登录社区后由 Rust
-            读取会话并采集个人提醒；Cookie 与 Token 不会显示在界面或日志中，个人数据仅保存在内存。
+            读取会话并采集个人数据与提醒（含点数）；Cookie 与 Token 不会显示在界面或日志中，个人数据仅保存在内存。
           </p>
         </div>
         <div class="hero-mark" aria-hidden="true">
@@ -103,6 +103,10 @@
             <div>
               <dt>未读通知 / 私信</dt>
               <dd id="personal-unread">—</dd>
+            </div>
+            <div>
+              <dt>个人点数 / 今日</dt>
+              <dd id="personal-points">—</dd>
             </div>
           </dl>
           <pre id="result" class="result">尚未读取状态</pre>

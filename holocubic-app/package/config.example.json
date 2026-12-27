@@ -1,6 +1,6 @@
 {
   "base_url": "http://192.168.1.10:17890",
-  "device_token": "m0b-local-token",
-  "refresh_sec": 15,
-  "stale_after_sec": 45
+  "device_token": "replace-with-collector-token",
+  "refresh_sec": 60,
+  "stale_after_sec": 180
 }

@@ -189,19 +189,36 @@ fn apply_transient_error(collector: &Collector, now: &str, message: &str) -> Pri
     PrivateRefreshKind::Error
 }
 
-fn build_personal_from_session(
-    session: &SessionInfo,
-    summary: Option<&UserSummary>,
+struct PersonalRefreshInput<'a> {
+    session: &'a SessionInfo,
+    summary: Option<&'a UserSummary>,
     trust_fallback: Option<u64>,
     alerts: Vec<Alert>,
+    points: Option<u64>,
+    today_points: Option<u64>,
     status: PersonalStatus,
     checked_at: Option<String>,
-    previous: &Personal,
-) -> Personal {
+}
+
+fn build_personal_from_session(input: PersonalRefreshInput<'_>, previous: &Personal) -> Personal {
+    let PersonalRefreshInput {
+        session,
+        summary,
+        trust_fallback,
+        alerts,
+        points,
+        today_points,
+        status,
+        checked_at,
+    } = input;
     let preserve_summary =
         summary.is_none() && matches!(previous.status, PersonalStatus::Ok | PersonalStatus::Error);
     let pick_summary = |value: Option<u64>, previous_value: Option<u64>| {
         value.or_else(|| preserve_summary.then_some(previous_value).flatten())
+    };
+    let preserve_previous = matches!(previous.status, PersonalStatus::Ok | PersonalStatus::Error);
+    let pick_points = |value: Option<u64>, previous_value: Option<u64>| {
+        value.or_else(|| preserve_previous.then_some(previous_value).flatten())
     };
     Personal {
         status,
@@ -219,6 +236,8 @@ fn build_personal_from_session(
         unread_private_messages: session
             .unread_private_messages
             .or(previous.unread_private_messages),
+        points: pick_points(points, previous.points),
+        today_points: pick_points(today_points, previous.today_points),
         likes_received: pick_summary(
             summary.and_then(|item| item.likes_received),
             previous.likes_received,
@@ -376,16 +395,20 @@ pub async fn refresh_private_once(
                 let previous = state.personal.clone();
                 let has_previous = previous.username.is_some();
                 state.personal = build_personal_from_session(
-                    &session,
-                    None,
-                    None,
-                    if has_previous {
-                        previous.alerts.clone()
-                    } else {
-                        Vec::new()
+                    PersonalRefreshInput {
+                        session: &session,
+                        summary: None,
+                        trust_fallback: None,
+                        alerts: if has_previous {
+                            previous.alerts.clone()
+                        } else {
+                            Vec::new()
+                        },
+                        points: None,
+                        today_points: None,
+                        status: PersonalStatus::Error,
+                        checked_at: previous.checked_at.clone(),
                     },
-                    PersonalStatus::Error,
-                    previous.checked_at.clone(),
                     &previous,
                 );
                 state.trackers.forum_private.mark_error(&now, &message);
@@ -420,18 +443,27 @@ pub async fn refresh_private_once(
         Some(username) => client.fetch_user_summary(username, &cookie_header).await,
         None => None,
     };
+    let username = session.username.as_deref();
+    let (points, today_points) = tokio::join!(
+        client.fetch_leaderboard_score(&cookie_header, None, username),
+        client.fetch_leaderboard_score(&cookie_header, Some("daily"), username),
+    );
 
     let now = now_iso();
     {
         let mut state = collector.write_state();
         let previous = state.personal.clone();
         state.personal = build_personal_from_session(
-            &session,
-            summary.as_ref(),
-            trust_fallback,
-            alerts,
-            PersonalStatus::Ok,
-            Some(now.clone()),
+            PersonalRefreshInput {
+                session: &session,
+                summary: summary.as_ref(),
+                trust_fallback,
+                alerts,
+                points,
+                today_points,
+                status: PersonalStatus::Ok,
+                checked_at: Some(now.clone()),
+            },
             &previous,
         );
         state.had_session = true;
